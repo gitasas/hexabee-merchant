@@ -51,6 +51,21 @@ export type InvoiceLine = {
   unitPrice?: number | null;
   /** Integer cents. ⚠️ Authoritative - see rule 2. May be zero or negative. */
   amount: number;
+  /** The merchant's own item code ("00001"). Printed by the Rivilė layout. */
+  code?: string | null;
+  /**
+   * The unit price exactly as the merchant's accounting holds it, in currency
+   * units as a decimal string ("10", "0.4545"). Rivilė keeps four decimals and
+   * prints them; cents would lose that. Gated by rule 2 like `unitPrice`.
+   */
+  priceExact?: string | null;
+  /** Discount, percent. */
+  discountPct?: number | null;
+  /**
+   * A line that only says something ("Mokestis už 2026m. 01-06 mėn.") - no
+   * quantity, no price, no amount. `amount` is then 0 and is not printed.
+   */
+  textOnly?: boolean;
 };
 
 export type InvoiceSeller = {
@@ -62,6 +77,8 @@ export type InvoiceSeller = {
   address?: string | null;
   bankName?: string | null;
   accountNumber?: string | null;
+  bankCode?: string | null;
+  swift?: string | null;
 };
 
 export type InvoiceBuyer = {
@@ -85,6 +102,7 @@ export type InvoiceBuyer = {
    * a real production row was once stored under `1070`.
    */
   reference?: string | null;
+  phone?: string | null;
 };
 
 export type InvoiceVat =
@@ -125,7 +143,7 @@ export type InvoiceDoc = {
    * heading is wrong on an accounting document even when the arithmetic
    * matches. Defaults to 'debt', which is every invoice issued before this.
    */
-  balanceLabel?: 'debt' | 'advance';
+  balanceLabel?: 'debt' | 'advance' | 'paid';
   /**
    * What is left of the payer's advance after this invoice, in integer cents.
    *
@@ -145,6 +163,14 @@ export type InvoiceDoc = {
   /** Spell the total out in words. Off unless the merchant's invoice does it. */
   amountInWords?: boolean;
   lang?: 'lt' | 'en';
+  /**
+   * How the page is laid out. 'rivile' reproduces the document Rivilė prints
+   * (2026-11-28): SB „Žaluma" issue in Rivilė, and the copy we send their
+   * plot owners must read like the original their bookkeeper holds, so she
+   * has nothing to download or compare. The figures are the same either way -
+   * only `computePayable` decides them.
+   */
+  layout?: 'standard' | 'rivile';
 };
 
 export type RenderedInvoice = {
@@ -371,6 +397,7 @@ const STRINGS = {
     balance: 'Pradinis įsiskolinimas',
     advanceUsed: 'Panaudota avanso',
     advanceLeft: 'Avanso likutis',
+    alreadyPaid: 'Jau apmokėta',
     payable: 'IŠ VISO MOKĖTI',
     purpose: 'Mokėjimo paskirtis',
     issuedBy: 'Sąskaitą išrašė',
@@ -400,6 +427,7 @@ const STRINGS = {
     balance: 'Previous balance',
     advanceUsed: 'Advance applied',
     advanceLeft: 'Advance remaining',
+    alreadyPaid: 'Already paid',
     payable: 'TOTAL DUE',
     purpose: 'Payment reference',
     issuedBy: 'Issued by',
@@ -472,6 +500,18 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
       '[invoice-pdf] the embedded Noto Sans did not register - falling back to ASCII. ' +
         'If lib/pdf-font.ts was regenerated, check its name table: see the header of that file.'
     );
+  }
+
+  if (invoice.layout === 'rivile') {
+    renderRivileLayout(doc, invoice, totals, font, s);
+    return {
+      bytes: new Uint8Array(doc.output('arraybuffer') as ArrayBuffer),
+      payable: totals.payable,
+      linesTotal: totals.linesTotal,
+      vatAmount: totals.vatAmount,
+      balanceKnown: totals.balanceKnown,
+      unicode,
+    };
   }
 
   const pageW = doc.internal.pageSize.getWidth();
@@ -603,7 +643,7 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
     if (showVat) {
       doc.text(s(fmtRate(Math.round(vatRate * 100))), xVatPct, rowTop, { align: 'right' });
     }
-    doc.text(fmt(line.amount), xSum, rowTop, { align: 'right' });
+    if (!line.textOnly) doc.text(fmt(line.amount), xSum, rowTop, { align: 'right' });
     // ⚠️ **No separator between rows (removed 2026-11-03).** A light grey rule
     // used to be drawn here at `y - 0.6`, which is 0.6mm ABOVE the next row's
     // baseline - so it ran through the lower third of that row's letters
@@ -633,7 +673,8 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
   if (totals.balanceKnown && invoice.openingBalance !== 0) {
     // ⚠️ An advance applied is not a debt brought forward, however alike the
     // arithmetic looks - see `balanceLabel`.
-    const label = invoice.balanceLabel === 'advance' ? t.advanceUsed : t.balance;
+    const label = invoice.balanceLabel === 'advance' ? t.advanceUsed
+      : invoice.balanceLabel === 'paid' ? t.alreadyPaid : t.balance;
     row(`${label}, ${cur}`, fmt(invoice.openingBalance as number));
   }
   doc.setDrawColor(22, 24, 29);
@@ -712,4 +753,251 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
     balanceKnown: totals.balanceKnown,
     unicode,
   };
+}
+
+
+// ── The Rivilė layout ───────────────────────────────────────────────────────
+//
+// Drawn from SB „Žaluma"'s real Ž260359 (Rivilė, 2026-07-09). Every label is
+// printed even when its value is empty, because Rivilė does, and the point of
+// this layout is that the payer's copy and the bookkeeper's original read the
+// same. Two things are deliberately NOT copied: nothing here computes a
+// figure (`computePayable` already did), and the price is printed only when
+// it multiplies out to the amount - rule 2 holds in every layout.
+
+/** "1043" + cents to "Vienas tūkstantis keturiasdešimt trys eurai 40 ct". */
+export function amountInWordsRivile(cents: number): string | null {
+  if (cents < 0) return null;
+  const whole = Math.floor(Math.round(cents) / 100);
+  const frac = Math.round(cents) % 100;
+  const words = ltWholeInWords(whole);
+  if (!words) return null;
+  const capped = words.charAt(0).toUpperCase() + words.slice(1);
+  const eur = ltForm(whole, 'euras', 'eurai', 'eurų');
+  return `${capped} ${eur}${frac ? ` ${frac.toString().padStart(2, '0')} ct` : ''}`;
+}
+
+/** Is the exact price safe to print beside this amount? Rule 2, to the cent. */
+export function exactPricePrintable(line: InvoiceLine): boolean {
+  if (line.textOnly || line.qty == null || !line.priceExact) return false;
+  const price = Number(line.priceExact);
+  if (!Number.isFinite(price) || !Number.isFinite(line.qty)) return false;
+  const disc = line.discountPct ? 1 - line.discountPct / 100 : 1;
+  return Math.abs(Math.round(price * line.qty * disc * 100) - Math.abs(Math.round(line.amount))) <= 0;
+}
+
+function fmtPrice4(value: number): string {
+  return value.toFixed(4);
+}
+
+function fmtQty(qty: number): string {
+  return Number.isInteger(qty) ? String(qty) : String(Number(qty.toFixed(4)));
+}
+
+function renderRivileLayout(
+  doc: JsPdfType,
+  invoice: InvoiceDoc,
+  totals: ReturnType<typeof computePayable>,
+  font: string,
+  s: (v: string) => string,
+): void {
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const L = 12;
+  const R = pageW - 15;
+  const GREEN: [number, number, number] = [0, 176, 80];
+  const GREY: [number, number, number] = [228, 230, 233];
+  const cur = invoice.currency.toUpperCase();
+  const sym = cur === 'EUR' ? '€' : cur;
+  const showVat = invoice.vat.kind === 'registered' && invoice.vat.rate > 0;
+  let y = 22;
+
+  doc.setTextColor(0, 0, 0);
+  doc.setFont(font, 'bold');
+  doc.setFontSize(17);
+  doc.text(s(showVat ? 'PVM sąskaita faktūra' : 'Sąskaita faktūra'), L, y);
+  y += 8;
+  doc.text(s(`Nr. ${invoice.number}`), L, y);
+  y += 5.5;
+  doc.setFontSize(8);
+  doc.text('Dok.data:', L, y);
+  doc.text(s(invoice.issueDate), L + 20, y);
+  y += 12;
+
+  const bx = L + (R - L) / 2 + 3;
+  doc.setFontSize(11);
+  doc.text('Pardavėjas', L, y);
+  doc.text('Pirkėjas', bx, y);
+  y += 9;
+
+  const seller: [string, string][] = [
+    ['Pavadinimas:', invoice.seller.name],
+    ['Adresas:', invoice.seller.address ?? ''],
+    ['Įmonės kodas:', invoice.seller.companyCode ?? ''],
+    ['PVM kodas:', invoice.seller.vatCode ?? ''],
+    ['A/s Nr.:', invoice.seller.accountNumber ?? ''],
+    ['Bankas:', invoice.seller.bankName ?? ''],
+    ['Banko kodas:', invoice.seller.bankCode ?? ''],
+    ['SWIFT:', invoice.seller.swift ?? ''],
+    ['Telefonas:', ''],
+    ['El. paštas:', ''],
+  ];
+  const buyer: [string, string][] = [
+    ['Pavadinimas:', invoice.buyer.name],
+    ['Adresas:', invoice.buyer.address ?? ''],
+    ['Įmonės kodas:', invoice.buyer.companyCode ?? ''],
+    ['Asmens kodas:', ''],
+    ['Telefonas:', invoice.buyer.phone ?? ''],
+    ['El. paštas:', invoice.buyer.email ?? ''],
+  ];
+  if (invoice.buyer.vatCode) buyer.splice(3, 0, ['PVM kodas:', invoice.buyer.vatCode]);
+
+  const block = (rows: [string, string][], x: number, top: number): number => {
+    let yy = top;
+    const valueW = R - bx - 26;
+    for (const [label, value] of rows) {
+      doc.setFont(font, 'bold');
+      doc.setFontSize(8.5);
+      doc.text(s(label), x, yy);
+      doc.setFont(font, 'normal');
+      const parts = value ? (doc.splitTextToSize(s(value), valueW) as string[]) : [''];
+      for (const [i, part] of parts.entries()) {
+        doc.text(part, x + 26, yy + i * 4);
+      }
+      yy += 4.1 * Math.max(1, parts.length);
+    }
+    return yy;
+  };
+  const top = y;
+  y = Math.max(block(seller, L, top), block(buyer, bx, top)) + 6;
+
+  // Table. Right-aligned money columns, laid out from the right edge.
+  // Positions measured off Ž260359 (A4, millimetres from the left edge).
+  const xSum = R;
+  const xNet = 178;
+  const xDisc = 160;
+  const xPrice = 150;
+  const xQty = 131;
+  const xUnit = 112;
+  const xName = 33;
+  const nameW = xUnit - 8 - xName;
+
+  doc.setFont(font, 'bold');
+  doc.setFontSize(8.5);
+  doc.text('Kodas', L, y);
+  doc.text('Pavadinimas', xName, y);
+  doc.text('Mato', xUnit, y, { align: 'center' });
+  doc.text('vnt.', xUnit, y + 3.8, { align: 'center' });
+  doc.text('Kiekis', xQty, y, { align: 'right' });
+  doc.text(s(`Kaina ${sym}`), xPrice, y, { align: 'right' });
+  doc.text('Nuol.', xDisc, y, { align: 'right' });
+  doc.text('%', xDisc, y + 3.8, { align: 'right' });
+  doc.text(s(`Kaina ${sym}`), xNet, y, { align: 'right' });
+  doc.text('(po nuol.)', xNet, y + 3.8, { align: 'right' });
+  doc.text(s(`Suma, ${sym}`), xSum, y, { align: 'right' });
+  y += 6.5;
+  doc.setDrawColor(...GREEN);
+  doc.setLineWidth(0.5);
+  doc.line(L, y, R, y);
+  y += 5.5;
+
+  doc.setFont(font, 'normal');
+  doc.setFontSize(9);
+  for (const line of invoice.lines) {
+    const parts = doc.splitTextToSize(s(line.description), nameW) as string[];
+    if (y + parts.length * 4 > pageH - 60) {
+      doc.addPage();
+      y = 22;
+    }
+    const rowTop = y;
+    if (line.code) doc.text(s(line.code), L, rowTop);
+    for (const [i, part] of parts.entries()) doc.text(part, xName, rowTop + i * 4);
+    if (!line.textOnly) {
+      if (line.unit) doc.text(s(line.unit), xUnit, rowTop, { align: 'center' });
+      if (exactPricePrintable(line)) {
+        const price = Number(line.priceExact);
+        const disc = line.discountPct ?? 0;
+        doc.text(fmtQty(line.qty as number), xQty, rowTop, { align: 'right' });
+        doc.text(fmtPrice4(price), xPrice, rowTop, { align: 'right' });
+        if (disc) doc.text(String(disc), xDisc, rowTop, { align: 'right' });
+        doc.text(fmtPrice4(price * (1 - disc / 100)), xNet, rowTop, { align: 'right' });
+      } else if (quantityPrintable({ ...line, unitPrice: null })) {
+        doc.text(fmtQty(line.qty as number), xQty, rowTop, { align: 'right' });
+      }
+      doc.text(fmt(line.amount), xSum, rowTop, { align: 'right' });
+    }
+    y = rowTop + Math.max(1, parts.length) * 4 + 2.5;
+    doc.setDrawColor(...GREY);
+    doc.setLineWidth(0.2);
+    doc.line(L, y - 1.5, R, y - 1.5);
+    y += 2;
+  }
+
+  y += 5;
+  if (invoice.issuedBy) {
+    doc.setFont(font, 'bold');
+    doc.setFontSize(8.5);
+    doc.text(s('Sąskaitą išrašė:'), L, y);
+    doc.setFont(font, 'normal');
+    doc.text(s(invoice.issuedBy), L + 25, y);
+  }
+  y += 9;
+  doc.setDrawColor(...GREY);
+  doc.setLineWidth(0.2);
+  doc.line(L, y, L + 85, y);
+  y += 3;
+
+  // Totals in the right half.
+  const tx = bx + 10;
+  const totalRow = (label: string, value: string, bold: boolean) => {
+    doc.setFont(font, bold ? 'bold' : 'normal');
+    doc.setFontSize(9);
+    doc.text(s(label), R - 28, y, { align: 'right' });
+    doc.text(s(value), R, y, { align: 'right' });
+    y += 5.5;
+  };
+  if (showVat) {
+    totalRow(`Suma be PVM ${cur}:`, fmt(totals.net), false);
+    totalRow(`PVM ${cur}:`, fmt(totals.vatAmount), false);
+  }
+  if (totals.balanceKnown && invoice.openingBalance) {
+    totalRow(`Sąskaitos suma ${cur}:`, fmt(totals.gross), false);
+    const label = invoice.balanceLabel === 'paid' ? 'Jau apmokėta'
+      : invoice.balanceLabel === 'advance' ? 'Panaudota avanso' : 'Pradinis įsiskolinimas';
+    totalRow(`${label} ${cur}:`, fmt(invoice.openingBalance), false);
+  }
+  totalRow(`Suma apmokėti ${cur}:`, fmt(totals.payable), true);
+  doc.setDrawColor(...GREEN);
+  doc.setLineWidth(0.5);
+  doc.line(tx, y - 3, R, y - 3);
+  y += 10;
+
+  if (invoice.dueDate) {
+    doc.setFont(font, 'normal');
+    doc.setFontSize(9);
+    doc.text(s(`Apmokėti iki:  ${invoice.dueDate}`), tx + 7, y);
+    doc.text(fmt(totals.payable), R, y, { align: 'right' });
+    y += 3;
+    doc.setDrawColor(...GREY);
+    doc.setLineWidth(0.2);
+    doc.line(tx, y, R, y);
+  }
+  y += 7;
+
+  doc.setFont(font, 'bold');
+  doc.setFontSize(8.5);
+  doc.text('Prekes/paslaugas gavo:', L, y);
+  doc.text(s('Suma žodžiais:'), bx, y);
+  y += 6;
+  doc.setFont(font, 'normal');
+  doc.setFontSize(9);
+  const words = totals.payable > 0 ? amountInWordsRivile(totals.payable) : null;
+  if (words) {
+    for (const [i, part] of (doc.splitTextToSize(s(words), R - bx) as string[]).entries()) {
+      doc.text(part, bx, y + i * 4);
+    }
+  }
+  y += 5;
+  doc.setDrawColor(...GREY);
+  doc.line(L, y, R, y);
 }

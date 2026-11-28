@@ -36,6 +36,10 @@
 export const LETTERHEAD_FIELDS = [
   'invoice_address',
   'invoice_bank_name',
+  'invoice_bank_code',
+  'invoice_swift',
+  'invoice_issuer_name',
+  'invoice_layout',
   'is_vat_payer',
   'invoice_vat_code',
   'invoice_vat_rate',

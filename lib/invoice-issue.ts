@@ -24,6 +24,11 @@ export type IssueSettings = {
   iban: string | null;
   invoice_address: string | null;
   invoice_bank_name: string | null;
+  invoice_bank_code?: string | null;
+  invoice_swift?: string | null;
+  invoice_issuer_name?: string | null;
+  /** NULL or 'standard' = HexaBee's layout; 'rivile' = as Rivilė prints it. */
+  invoice_layout?: string | null;
   is_vat_payer: boolean | null;
   invoice_vat_code: string | null;
   invoice_vat_rate: number | null;
@@ -124,6 +129,8 @@ export function toInvoiceDoc(
       address: settings.invoice_address,
       bankName: settings.invoice_bank_name,
       accountNumber: settings.iban,
+      bankCode: settings.invoice_bank_code ?? null,
+      swift: settings.invoice_swift ?? null,
     },
     buyer: {
       name: row.payerName,
@@ -155,9 +162,10 @@ export function toInvoiceDoc(
     // "Už Vladą Buivį, Sofiją Buivytę".
     paymentPurpose: row.subjectNames.length ? paymentPurposeForAll(row.subjectNames) || null : null,
     note: ctx.note,
-    issuedBy: ctx.issuedBy,
+    issuedBy: ctx.issuedBy ?? settings.invoice_issuer_name ?? null,
     amountInWords: ctx.amountInWords,
     lang: ctx.lang,
+    layout: settings.invoice_layout === 'rivile' ? 'rivile' : 'standard',
   };
 }
 

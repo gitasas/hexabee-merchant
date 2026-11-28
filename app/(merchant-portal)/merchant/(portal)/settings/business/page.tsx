@@ -11,6 +11,10 @@ type Msg = (t: Dict) => string;
 type Letterhead = {
   invoice_address: string | null;
   invoice_bank_name: string | null;
+  invoice_bank_code: string | null;
+  invoice_swift: string | null;
+  invoice_issuer_name: string | null;
+  invoice_layout: string | null;
   is_vat_payer: boolean | null;
   invoice_vat_code: string | null;
   invoice_vat_rate: number | null;
@@ -91,6 +95,18 @@ export default function BusinessSettingsPage() {
   const [lhSaving, setLhSaving] = useState(false);
   const [lhMsg, setLhMsg] = useState<{ ok: boolean; text: Msg } | null>(null);
 
+  /**
+   * The preview of what a customer receives (2026-11-28). The URL carries a
+   * timestamp so a save is followed by a fresh drawing, not the browser's
+   * cached one; `previewSource` is what the header said it is, printed under
+   * the frame so a draft is never mistaken for the file on record.
+   */
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewSource, setPreviewSource] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [pendingPdfs, setPendingPdfs] = useState(0);
+  const [pdfRun, setPdfRun] = useState<{ done: number; left: number; running: boolean; failed: string[] } | null>(null);
+
   // Staff may do the daily work and nothing that redirects money, so this
   // gates the form above - the business name and the bank account - and
   // nothing in the letterhead card below. `/api/merchant/profile` refuses
@@ -148,8 +164,8 @@ export default function BusinessSettingsPage() {
       .catch(err => console.error('[settings/business] letterhead unreadable', String(err)));
   }, []);
 
-  async function saveLetterhead(e: React.FormEvent) {
-    e.preventDefault();
+  async function saveLetterhead(e?: React.FormEvent) {
+    e?.preventDefault();
     if (!lh) return;
     setLhSaving(true);
     setLhMsg(null);
@@ -160,6 +176,10 @@ export default function BusinessSettingsPage() {
         body: JSON.stringify({
           invoice_address: lh.invoice_address,
           invoice_bank_name: lh.invoice_bank_name,
+          invoice_bank_code: lh.invoice_bank_code,
+          invoice_swift: lh.invoice_swift,
+          invoice_issuer_name: lh.invoice_issuer_name,
+          invoice_layout: lh.invoice_layout,
           is_vat_payer: lh.is_vat_payer,
           invoice_vat_code: lh.invoice_vat_code,
           invoice_vat_rate: lh.invoice_vat_rate,
@@ -189,12 +209,56 @@ export default function BusinessSettingsPage() {
         .catch(() => null);
       setLh(fresh ?? (lh ? { ...lh, blockers: d.blockers ?? [] } : lh));
       setLhMsg({ ok: true, text: (tt: Dict) => tt.common.saved });
+      if (previewUrl) showPreview();
     } catch (err) {
       console.error('[settings/business] letterhead save threw', String(err));
       setLhMsg({ ok: false, text: (tt: Dict) => tt.common.networkError });
     } finally {
       setLhSaving(false);
     }
+  }
+
+  useEffect(() => {
+    fetch('/api/merchant/invoices/render-pdfs')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d) setPendingPdfs(Number(d.remaining) || 0); })
+      .catch(() => {});
+  }, []);
+
+  async function showPreview() {
+    setPreviewFailed(false);
+    const layout = lh?.invoice_layout === 'rivile' ? 'rivile' : 'standard';
+    const url = `/api/merchant/invoices/layout-preview?layout=${layout}&ts=${Date.now()}`;
+    try {
+      // Asked once with fetch only to read which file it is; the frame then
+      // loads the same URL as a document.
+      const res = await fetch(url);
+      if (!res.ok) { setPreviewFailed(true); setPreviewUrl(null); return; }
+      setPreviewSource(res.headers.get('X-Preview-Source'));
+      const blob = await res.blob();
+      setPreviewUrl(URL.createObjectURL(blob));
+    } catch {
+      setPreviewFailed(true);
+    }
+  }
+
+  async function makePdfs() {
+    let done = 0;
+    const failed: string[] = [];
+    setPdfRun({ done, left: pendingPdfs, running: true, failed });
+    // ⚠️ Stops when a pass creates nothing, not when nothing is left - a row
+    // that keeps failing must not spin this for ever.
+    for (;;) {
+      const res = await fetch('/api/merchant/invoices/render-pdfs', { method: 'POST' }).catch(() => null);
+      const d = res && res.ok ? await res.json().catch(() => null) : null;
+      if (!d) break;
+      done += Number(d.done) || 0;
+      for (const n of d.failed ?? []) if (!failed.includes(n)) failed.push(n);
+      setPendingPdfs(Number(d.remaining) || 0);
+      setPdfRun({ done, left: Number(d.remaining) || 0, running: true, failed });
+      if (!d.done || !d.remaining) break;
+    }
+    setPdfRun(prev => (prev ? { ...prev, running: false } : prev));
   }
 
   function formatSortCode(value: string): string {
@@ -340,6 +404,23 @@ export default function BusinessSettingsPage() {
               <span className="hb-optional">{t.issue.letterhead.bankNameNote}</span>
             </label>
 
+            <div className="hb-grid-2">
+              <label className="hb-field">{t.issue.letterhead.bankCode}
+                <input className="hb-input" value={lh.invoice_bank_code ?? ''}
+                       onChange={e => setLh({ ...lh, invoice_bank_code: e.target.value })} />
+              </label>
+              <label className="hb-field">{t.issue.letterhead.swift}
+                <input className="hb-input hb-mono" value={lh.invoice_swift ?? ''}
+                       onChange={e => setLh({ ...lh, invoice_swift: e.target.value })} />
+              </label>
+            </div>
+
+            <label className="hb-field">{t.issue.letterhead.issuer}
+              <input className="hb-input" value={lh.invoice_issuer_name ?? ''}
+                     onChange={e => setLh({ ...lh, invoice_issuer_name: e.target.value })} />
+              <span className="hb-optional">{t.issue.letterhead.issuerNote}</span>
+            </label>
+
             <label className="hb-field">{t.issue.letterhead.isVatPayer}
               <select className="hb-input" value={triState(lh.is_vat_payer)}
                       onChange={e => setLh({ ...lh, is_vat_payer: fromTri(e.target.value) })}>
@@ -406,6 +487,69 @@ export default function BusinessSettingsPage() {
             </div>
             {lhMsg && <p className={`hb-msg ${lhMsg.ok ? 'ok' : 'err'}`}>{lhMsg.text(t)}</p>}
           </form>
+        </div>
+      )}
+
+      {lh && (
+        <div className="hb-card">
+          <h2 className="hb-card-title">{t.issue.letterhead.layoutTitle}</h2>
+          <p className="hb-card-sub">{t.issue.letterhead.layoutSub}</p>
+
+          {/* Saved with the letterhead card above - the layout is part of
+              what the document prints, so it has no button of its own. */}
+          <div className="hb-field">
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input type="radio" name="invoice_layout" checked={lh.invoice_layout !== 'rivile'}
+                     onChange={() => setLh({ ...lh, invoice_layout: null })} />
+              {t.issue.letterhead.layoutStandard}
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <input type="radio" name="invoice_layout" checked={lh.invoice_layout === 'rivile'}
+                     onChange={() => setLh({ ...lh, invoice_layout: 'rivile' })} />
+              {t.issue.letterhead.layoutRivile}
+            </label>
+            {lh.invoice_layout === 'rivile' && (
+              <span className="hb-optional">{t.issue.letterhead.layoutRivileNote}</span>
+            )}
+          </div>
+
+          <div className="hb-actions">
+            <button className="hb-btn primary" type="button" onClick={saveLetterhead} disabled={lhSaving}>
+              {lhSaving ? t.settings.saving : t.issue.letterhead.save}
+            </button>
+            <button className="hb-btn" type="button"
+                    onClick={() => (previewUrl ? setPreviewUrl(null) : showPreview())}>
+              {previewUrl ? t.issue.letterhead.previewHide : t.issue.letterhead.preview}
+            </button>
+          </div>
+          {previewFailed && <p className="hb-msg err">{t.issue.letterhead.previewFailed}</p>}
+          {previewUrl && (
+            <>
+              <p className="hb-note">
+                {previewSource === 'stored' ? t.issue.letterhead.previewStored
+                  : previewSource === 'sample' ? t.issue.letterhead.previewSample
+                  : t.issue.letterhead.previewRendered}
+              </p>
+              <iframe src={previewUrl} title={t.issue.letterhead.layoutTitle}
+                      style={{ width: '100%', height: 760, border: '1px solid var(--hb-border, #ddd)', borderRadius: 8 }} />
+            </>
+          )}
+
+          {pendingPdfs > 0 && !pdfRun?.running && (
+            <>
+              <p className="hb-note">{t.issue.letterhead.pendingPdfs(pendingPdfs)}</p>
+              <div className="hb-actions">
+                <button className="hb-btn" type="button" onClick={makePdfs}>
+                  {t.issue.letterhead.makePdfs(pendingPdfs)}
+                </button>
+              </div>
+            </>
+          )}
+          {pdfRun?.running && <p className="hb-note">{t.issue.letterhead.makingPdfs(pdfRun.done, pdfRun.left)}</p>}
+          {pdfRun && !pdfRun.running && pdfRun.done > 0 && <p className="hb-msg ok">{t.issue.letterhead.madePdfs(pdfRun.done)}</p>}
+          {pdfRun && !pdfRun.running && pdfRun.failed.length > 0 && (
+            <p className="hb-msg err">{t.issue.letterhead.makePdfsFailed(pdfRun.failed.join(', '))}</p>
+          )}
         </div>
       )}
     </>
