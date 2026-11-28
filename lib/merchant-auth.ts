@@ -29,6 +29,13 @@ export type MerchantSession = {
    * is what they were. It also means nobody is logged out by this change.
    */
   role?: MerchantRole;
+  /**
+   * Set only on a session the OPERATOR opened from the admin panel ("open as
+   * merchant", 2026-11-28): the admin's email. The portal shows a banner for
+   * as long as it is set, and the session lasts an hour, not a week - acting
+   * here is acting on a real merchant's real data.
+   */
+  impersonatedBy?: string;
 };
 
 /** The one place that decides what "may change money settings" means. */
@@ -36,12 +43,16 @@ export function isOwner(session: MerchantSession | null): boolean {
   return !!session && (session.role ?? 'owner') === 'owner';
 }
 
-export async function createSession(merchant: MerchantSession): Promise<string> {
+export async function createSession(merchant: MerchantSession, ttl = '7d'): Promise<string> {
   return new SignJWT({ ...merchant })
     .setProtectedHeader({ alg: 'HS256' })
-    .setExpirationTime('7d')
+    .setExpirationTime(ttl)
     .sign(SECRET);
 }
+
+/** One hour: long enough to look around, short enough not to linger in a
+ *  browser the operator forgot about. */
+export const IMPERSONATION_SECONDS = 60 * 60;
 
 export async function verifySession(token: string): Promise<MerchantSession | null> {
   try {
@@ -55,6 +66,7 @@ export async function verifySession(token: string): Promise<MerchantSession | nu
       email: payload.email as string,
       userId: typeof payload.userId === 'string' ? payload.userId : undefined,
       role,
+      impersonatedBy: typeof payload.impersonatedBy === 'string' ? payload.impersonatedBy : undefined,
     };
   } catch {
     return null;
@@ -68,14 +80,14 @@ export async function getSession(): Promise<MerchantSession | null> {
   return verifySession(token);
 }
 
-export function sessionCookieOptions(token: string) {
+export function sessionCookieOptions(token: string, maxAge = 60 * 60 * 24 * 7) {
   return {
     name: COOKIE,
     value: token,
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax' as const,
-    maxAge: 60 * 60 * 24 * 7,
+    maxAge,
     path: '/',
   };
 }

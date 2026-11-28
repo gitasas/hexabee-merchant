@@ -29,5 +29,5 @@ export default async function PortalLayout({ children }: { children: React.React
 
   if (!isOnboardingComplete(merchant)) redirect('/merchant/onboarding');
 
-  return <PortalShell businessName={merchant?.business_name ?? null}>{children}</PortalShell>;
+  return <PortalShell businessName={merchant?.business_name ?? null} impersonatedBy={session.impersonatedBy ?? null}>{children}</PortalShell>;
 }

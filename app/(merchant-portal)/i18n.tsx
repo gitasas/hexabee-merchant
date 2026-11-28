@@ -31,6 +31,7 @@ const en = {
     off: 'Off',
   },
   shell: {
+    impersonating: (admin: string) => `HexaBee operator view (${admin}) - you are inside this merchant's real account. Anything you send or change here happens for real.`,
     nav: {
       dashboard: 'Dashboard',
       invoices: 'Invoices',
@@ -1110,6 +1111,7 @@ const lt: Dict = {
     off: 'Išjungta',
   },
   shell: {
+    impersonating: (admin: string) => `HexaBee operatoriaus peržiūra (${admin}) - esate tikroje šio kliento paskyroje. Viskas, ką čia išsiųsite ar pakeisite, įvyks iš tikrųjų.`,
     nav: {
       dashboard: 'Suvestinė',
       invoices: 'Sąskaitos',

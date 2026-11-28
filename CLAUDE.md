@@ -134,6 +134,15 @@ currency automatically; single-currency merchants only ever hit the default.
 The Connect account is resolved server-side from the slug in
 `/api/payment/stripe`; the client must not send it.
 
+## Operator view - "open as merchant" (2026-11-28)
+
+`/api/merchant/auth/impersonate?t=` spends a token the admin backend issued
+(`/api/plugin/merchant/impersonation/consume`) and signs a **one-hour owner
+session** with `impersonatedBy` = the admin's email. `PortalShell` renders a
+red banner whenever that field is set. Never lengthen the session to the
+normal seven days, and never drop the banner: the operator is acting on a real
+merchant's real data.
+
 ## Fee mode
 
 `merchants.fee_mode` (`merchant` | `payer`) drives POS, the static pay link and

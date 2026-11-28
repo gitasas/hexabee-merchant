@@ -15,9 +15,12 @@ const NAV = [
 
 export default function PortalShell({
   businessName,
+  impersonatedBy = null,
   children,
 }: {
   businessName: string | null;
+  /** The admin's email when the operator opened this session from the admin panel. */
+  impersonatedBy?: string | null;
   children: React.ReactNode;
 }) {
   const pathname = usePathname() ?? '';
@@ -97,6 +100,11 @@ export default function PortalShell({
           </button>
         </header>
 
+        {impersonatedBy && (
+          <div role="status" style={{ background: '#b42318', color: '#fff', padding: '8px 16px', fontSize: 13, fontWeight: 600 }}>
+            {t.shell.impersonating(impersonatedBy)}
+          </div>
+        )}
         <main className="hb-content">{children}</main>
 
         <nav className="hb-tabbar">
