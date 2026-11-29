@@ -53,12 +53,32 @@ export default function AccountingSync({ onDone }: { onDone: () => void }) {
         setMsg({ ok: false, text: (tt) => tt.accSync.tooSoon(min) });
         return;
       }
+      // ⚠️ A timeout is not a failure to reach the accounting (2026-11-29):
+      // the first pass reads the whole list and outlives our 60 s ceiling
+      // while the backend carries on and finishes. Saying "could not reach
+      // your accounting" there was simply false.
+      if (res.status === 504 || (!d && res.status >= 500)) {
+        setMsg({ ok: false, text: (tt) => tt.accSync.stillRunning });
+        onDone();
+        return;
+      }
       if (!res.ok || !d) {
         console.error('[invoices/accounting-sync] failed', res.status, d?.error);
         setMsg({ ok: false, text: (tt) => tt.accSync.failed });
         return;
       }
       setLast(new Date().toISOString());
+      // Then the PDFs for whatever arrived or changed - a separate call per
+      // ten, so the sync itself stays inside the 60 s ceiling. Stops when a
+      // pass draws nothing.
+      let pdfs = 0;
+      for (let i = 0; i < 30; i++) {
+        const r = await fetch('/api/merchant/invoices/render-pdfs', { method: 'POST' }).catch(() => null);
+        const p = r && r.ok ? await r.json().catch(() => null) : null;
+        if (!p) break;
+        pdfs += Number(p.done) || 0;
+        if (!p.done || !p.remaining) break;
+      }
       const { imported = 0, written = 0, closed = 0, readFailed = false, writeFailed = false, notReporting = false } = d;
       // What was done is always said first; a failure is added to it, never
       // put in its place - the rows that did arrive are real.
@@ -69,6 +89,7 @@ export default function AccountingSync({ onDone }: { onDone: () => void }) {
           readFailed ? tt.accSync.readFailed : '',
           notReporting ? tt.accSync.notReporting : '',
           writeFailed ? tt.accSync.writeFailed : '',
+          pdfs ? tt.accSync.pdfs(pdfs) : '',
         ].filter(Boolean).join(' '),
       });
       onDone();
