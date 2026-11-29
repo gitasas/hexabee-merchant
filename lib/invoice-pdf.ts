@@ -801,34 +801,43 @@ function renderRivileLayout(
   font: string,
   s: (v: string) => string,
 ): void {
-  const pageW = doc.internal.pageSize.getWidth();
+  // ⚠️ Every coordinate below is MEASURED off Rivilė's own Ž260359 (pdftotext
+  // -bbox and its vector rules, 2026-11-29), in millimetres from the top-left
+  // corner, not eyeballed. Rivilė sets it in Calibri, which we may not embed;
+  // the Noto sizes are the ones whose text widths match Calibri's on that page
+  // (labels 7.4 pt bold, body 7.7 pt, title 14.4 pt, section 9.8 pt).
   const pageH = doc.internal.pageSize.getHeight();
-  const L = 12;
-  const R = pageW - 15;
+  const L = 12.1;
+  const R = 198;
   const GREEN: [number, number, number] = [0, 176, 80];
-  const GREY: [number, number, number] = [228, 230, 233];
+  const GREY: [number, number, number] = [242, 242, 242];
+  const BODY = 7.7;
+  const LABEL = 7.4;
   const cur = invoice.currency.toUpperCase();
   const sym = cur === 'EUR' ? '€' : cur;
   const showVat = invoice.vat.kind === 'registered' && invoice.vat.rate > 0;
-  let y = 22;
+
+  const text = (v: string, x: number, y: number, style: 'normal' | 'bold', size: number,
+    align?: 'right') => {
+    doc.setFont(font, style);
+    doc.setFontSize(size);
+    doc.text(s(v), x, y, align ? { align } : undefined);
+  };
+  const rule = (x1: number, x2: number, y: number, color: [number, number, number], width: number) => {
+    doc.setDrawColor(...color);
+    doc.setLineWidth(width);
+    doc.line(x1, y, x2, y);
+  };
+  const green = (x1: number, y: number) => rule(x1, R, y, GREEN, 0.49);
+  const grey = (x1: number, x2: number, y: number) => rule(x1, x2, y, GREY, 0.24);
 
   doc.setTextColor(0, 0, 0);
-  doc.setFont(font, 'bold');
-  doc.setFontSize(17);
-  doc.text(s(showVat ? 'PVM sąskaita faktūra' : 'Sąskaita faktūra'), L, y);
-  y += 8;
-  doc.text(s(`Nr. ${invoice.number}`), L, y);
-  y += 5.5;
-  doc.setFontSize(8);
-  doc.text('Dok.data:', L, y);
-  doc.text(s(invoice.issueDate), L + 20, y);
-  y += 12;
-
-  const bx = L + (R - L) / 2 + 3;
-  doc.setFontSize(11);
-  doc.text('Pardavėjas', L, y);
-  doc.text('Pirkėjas', bx, y);
-  y += 9;
+  text(showVat ? 'PVM sąskaita faktūra' : 'Sąskaita faktūra', L, 17.7, 'bold', 14.4);
+  text(`Nr. ${invoice.number}`, L, 25.7, 'bold', 14.4);
+  text('Dok.data:', L, 30.8, 'bold', LABEL);
+  text(invoice.issueDate, 32.2, 30.8, 'bold', LABEL);
+  text('Pardavėjas', L, 39.7, 'bold', 9.8);
+  text('Pirkėjas', 106.3, 39.7, 'bold', 9.8);
 
   const seller: [string, string][] = [
     ['Pavadinimas:', invoice.seller.name],
@@ -852,109 +861,84 @@ function renderRivileLayout(
   ];
   if (invoice.buyer.vatCode) buyer.splice(3, 0, ['PVM kodas:', invoice.buyer.vatCode]);
 
-  const block = (rows: [string, string][], x: number, top: number): number => {
-    let yy = top;
-    const valueW = R - bx - 26;
+  const ROW = 4.1;
+  const block = (rows: [string, string][], labelX: number, valueX: number, width: number): number => {
+    let y = 48.8;
     for (const [label, value] of rows) {
-      doc.setFont(font, 'bold');
-      doc.setFontSize(8.5);
-      doc.text(s(label), x, yy);
+      text(label, labelX, y, 'bold', LABEL);
       doc.setFont(font, 'normal');
-      const parts = value ? (doc.splitTextToSize(s(value), valueW) as string[]) : [''];
-      for (const [i, part] of parts.entries()) {
-        doc.text(part, x + 26, yy + i * 4);
-      }
-      yy += 4.1 * Math.max(1, parts.length);
+      doc.setFontSize(BODY);
+      const parts = value ? (doc.splitTextToSize(s(value), width) as string[]) : [''];
+      parts.forEach((part, i) => doc.text(part, valueX, y + i * 3.9));
+      y += ROW + (parts.length - 1) * 3.9;
     }
-    return yy;
+    return y - ROW;
   };
-  const top = y;
-  y = Math.max(block(seller, L, top), block(buyer, bx, top)) + 6;
+  const partiesBottom = Math.max(block(seller, L, 34.1, 104 - 34.1), block(buyer, 106.1, 128.1, R - 128.1));
 
-  // Table. Right-aligned money columns, laid out from the right edge.
-  // Positions measured off Ž260359 (A4, millimetres from the left edge).
-  const xSum = R;
-  const xNet = 178;
-  const xDisc = 160;
-  const xPrice = 150;
-  const xQty = 131;
-  const xUnit = 112;
-  const xName = 33;
-  const nameW = xUnit - 8 - xName;
+  // The line table. Right edges as measured; "Mato vnt." is right-aligned too.
+  let y = partiesBottom + 8.4;
+  const X = { code: 12.9, name: 32.9, unit: 115.1, qty: 131.1, price: 149.1, disc: 159.1, net: 177.1, sum: 195.1 };
+  const nameW = 60;
+  text('Kodas', X.code, y, 'bold', LABEL);
+  text('Pavadinimas', X.name, y, 'bold', LABEL);
+  text('Mato', X.unit, y, 'bold', LABEL, 'right');
+  text('vnt.', X.unit, y + 3.9, 'bold', LABEL, 'right');
+  text('Kiekis', X.qty, y, 'bold', LABEL, 'right');
+  text(`Kaina ${sym}`, X.price, y, 'bold', LABEL, 'right');
+  text('Nuol.', X.disc, y, 'bold', LABEL, 'right');
+  text('%', X.disc, y + 3.9, 'bold', LABEL, 'right');
+  text(`Kaina ${sym}`, X.net, y, 'bold', LABEL, 'right');
+  text('(po nuol.)', X.net, y + 3.9, 'bold', LABEL, 'right');
+  text(`Suma, ${sym}`, X.sum, y, 'bold', LABEL, 'right');
+  y += 5.4;
+  green(L, y);
+  let ruleY = y;
 
-  doc.setFont(font, 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Kodas', L, y);
-  doc.text('Pavadinimas', xName, y);
-  doc.text('Mato', xUnit, y, { align: 'center' });
-  doc.text('vnt.', xUnit, y + 3.8, { align: 'center' });
-  doc.text('Kiekis', xQty, y, { align: 'right' });
-  doc.text(s(`Kaina ${sym}`), xPrice, y, { align: 'right' });
-  doc.text('Nuol.', xDisc, y, { align: 'right' });
-  doc.text('%', xDisc, y + 3.8, { align: 'right' });
-  doc.text(s(`Kaina ${sym}`), xNet, y, { align: 'right' });
-  doc.text('(po nuol.)', xNet, y + 3.8, { align: 'right' });
-  doc.text(s(`Suma, ${sym}`), xSum, y, { align: 'right' });
-  y += 6.5;
-  doc.setDrawColor(...GREEN);
-  doc.setLineWidth(0.5);
-  doc.line(L, y, R, y);
-  y += 5.5;
-
-  doc.setFont(font, 'normal');
-  doc.setFontSize(9);
   for (const line of invoice.lines) {
+    doc.setFont(font, 'normal');
+    doc.setFontSize(BODY);
     const parts = doc.splitTextToSize(s(line.description), nameW) as string[];
-    if (y + parts.length * 4 > pageH - 60) {
+    if (ruleY + 4.6 + parts.length * 3.9 > pageH - 50) {
       doc.addPage();
-      y = 22;
+      ruleY = 20;
     }
-    const rowTop = y;
-    if (line.code) doc.text(s(line.code), L, rowTop);
-    for (const [i, part] of parts.entries()) doc.text(part, xName, rowTop + i * 4);
+    const base = ruleY + 4.6;
+    if (line.code) text(line.code, X.code, base, 'normal', BODY);
+    doc.setFont(font, 'normal');
+    doc.setFontSize(BODY);
+    parts.forEach((part, i) => doc.text(part, X.name, base + i * 3.9));
     if (!line.textOnly) {
-      if (line.unit) doc.text(s(line.unit), xUnit, rowTop, { align: 'center' });
+      if (line.unit) text(line.unit, X.unit, base, 'normal', BODY, 'right');
       if (exactPricePrintable(line)) {
         const price = Number(line.priceExact);
         const disc = line.discountPct ?? 0;
-        doc.text(fmtQty(line.qty as number), xQty, rowTop, { align: 'right' });
-        doc.text(fmtPrice4(price), xPrice, rowTop, { align: 'right' });
-        if (disc) doc.text(String(disc), xDisc, rowTop, { align: 'right' });
-        doc.text(fmtPrice4(price * (1 - disc / 100)), xNet, rowTop, { align: 'right' });
+        text(fmtQty(line.qty as number), X.qty, base, 'normal', BODY, 'right');
+        text(fmtPrice4(price), X.price, base, 'normal', BODY, 'right');
+        if (disc) text(String(disc), X.disc, base, 'normal', BODY, 'right');
+        text(fmtPrice4(price * (1 - disc / 100)), X.net, base, 'normal', BODY, 'right');
       } else if (quantityPrintable({ ...line, unitPrice: null })) {
-        doc.text(fmtQty(line.qty as number), xQty, rowTop, { align: 'right' });
+        text(fmtQty(line.qty as number), X.qty, base, 'normal', BODY, 'right');
       }
-      doc.text(fmt(line.amount), xSum, rowTop, { align: 'right' });
+      text(fmt(line.amount), X.sum, base, 'normal', BODY, 'right');
     }
-    y = rowTop + Math.max(1, parts.length) * 4 + 2.5;
-    doc.setDrawColor(...GREY);
-    doc.setLineWidth(0.2);
-    doc.line(L, y - 1.5, R, y - 1.5);
-    y += 2;
+    ruleY = base + (parts.length - 1) * 3.9 + 1.5;
+    grey(L, R, ruleY);
   }
 
-  y += 5;
+  y = ruleY + 6.8;
   if (invoice.issuedBy) {
-    doc.setFont(font, 'bold');
-    doc.setFontSize(8.5);
-    doc.text(s('Sąskaitą išrašė:'), L, y);
-    doc.setFont(font, 'normal');
-    doc.text(s(invoice.issuedBy), L + 25, y);
+    text('Sąskaitą išrašė:', L, y, 'bold', LABEL);
+    text(invoice.issuedBy, 36.1, y, 'normal', BODY);
   }
-  y += 9;
-  doc.setDrawColor(...GREY);
-  doc.setLineWidth(0.2);
-  doc.line(L, y, L + 85, y);
-  y += 3;
+  y += 7.2;
+  grey(L, 82, y);
 
-  // Totals in the right half.
-  const tx = bx + 10;
+  const TX = 128.1;
   const totalRow = (label: string, value: string, bold: boolean) => {
-    doc.setFont(font, bold ? 'bold' : 'normal');
-    doc.setFontSize(9);
-    doc.text(s(label), R - 28, y, { align: 'right' });
-    doc.text(s(value), R, y, { align: 'right' });
-    y += 5.5;
+    y += 3.9;
+    text(label, 177.0, y, bold ? 'bold' : 'normal', bold ? LABEL : BODY, 'right');
+    text(value, X.sum, y, bold ? 'bold' : 'normal', bold ? LABEL : BODY, 'right');
   };
   if (showVat) {
     totalRow(`Suma be PVM ${cur}:`, fmt(totals.net), false);
@@ -967,37 +951,28 @@ function renderRivileLayout(
     totalRow(`${label} ${cur}:`, fmt(invoice.openingBalance), false);
   }
   totalRow(`Suma apmokėti ${cur}:`, fmt(totals.payable), true);
-  doc.setDrawColor(...GREEN);
-  doc.setLineWidth(0.5);
-  doc.line(tx, y - 3, R, y - 3);
-  y += 10;
+  y += 2.1;
+  green(TX, y);
 
   if (invoice.dueDate) {
-    doc.setFont(font, 'normal');
-    doc.setFontSize(9);
-    doc.text(s(`Apmokėti iki:  ${invoice.dueDate}`), tx + 7, y);
-    doc.text(fmt(totals.payable), R, y, { align: 'right' });
-    y += 3;
-    doc.setDrawColor(...GREY);
-    doc.setLineWidth(0.2);
-    doc.line(tx, y, R, y);
+    y += 11.9;
+    text('Apmokėti iki:', 134.1, y, 'normal', BODY);
+    text(invoice.dueDate, 152.3, y, 'normal', BODY);
+    text(fmt(totals.payable), X.sum, y, 'normal', BODY, 'right');
+    y += 2.1;
+    grey(TX, R, y);
   }
-  y += 7;
 
-  doc.setFont(font, 'bold');
-  doc.setFontSize(8.5);
-  doc.text('Prekes/paslaugas gavo:', L, y);
-  doc.text(s('Suma žodžiais:'), bx, y);
-  y += 6;
-  doc.setFont(font, 'normal');
-  doc.setFontSize(9);
+  y += 4.9;
+  text('Prekes/paslaugas gavo:', L, y, 'bold', LABEL);
+  text('Suma žodžiais:', 102.1, y, 'bold', LABEL);
   const words = totals.payable > 0 ? amountInWordsRivile(totals.payable) : null;
+  y += 6.0;
   if (words) {
-    for (const [i, part] of (doc.splitTextToSize(s(words), R - bx) as string[]).entries()) {
-      doc.text(part, bx, y + i * 4);
-    }
+    doc.setFont(font, 'normal');
+    doc.setFontSize(BODY);
+    (doc.splitTextToSize(s(words), R - 102.1) as string[]).forEach((part, i) => doc.text(part, 102.1, y + i * 3.9));
   }
-  y += 5;
-  doc.setDrawColor(...GREY);
-  doc.line(L, y, R, y);
+  y += 3.1;
+  grey(L, R, y);
 }
