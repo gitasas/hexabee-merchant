@@ -757,8 +757,13 @@ export default function MerchantInvoicesPage() {
   // number this page invented (2026-10-02).
   const nothingToPay = (inv: Invoice) => isSettledToNothing(inv.amount);
 
+  // ⚠️ Counts exactly the rows the yellow total below sums (2026-11-29). It
+  // used to require an email address too, so SB „Žaluma"'s card read
+  // "€38 528,43 - 382 unpaid invoices" while that sum covered all 622: the
+  // 240 reachable only by SMS, or not at all, are still owed. Who can be
+  // emailed is the send card's question, and it answers it there.
   const unpaidCount = invoices.filter(
-    inv => inv.status === 'issued' && isActionable(inv) && !nothingToPay(inv)
+    inv => inv.status === 'issued' && Number(inv.amount ?? 0) > 0
   ).length;
   // "Could not be read" means we failed to extract something from the invoice:
   // its number or its amount. A missing payer is a different thing entirely -

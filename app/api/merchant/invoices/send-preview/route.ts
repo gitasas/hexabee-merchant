@@ -74,7 +74,10 @@ const SELECT = (hasSendColumns: boolean) => `
      -- are documents HexaBee produced and has yet to deliver.
      AND source IN ('upload', 'issued')
    ORDER BY created_at DESC
-   LIMIT 500`;
+   -- ⚠️ Not 500 (2026-11-29): SB „Žaluma" hold 622 open rows, and the cap made
+   -- the card read "314 ready, 186 will not go" when 382 and 240 is the truth.
+   -- A count on this screen is what a merchant decides a send by.
+   LIMIT 5000`;
 
 export async function GET() {
   const session = await getSession();
