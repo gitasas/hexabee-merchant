@@ -1,5 +1,8 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
+import { backendApi, renderPending } from '@/lib/ledger-render';
+
+export const maxDuration = 60;
 
 // The Invoices page's "Sinchronizuoti su apskaita" button (2026-11-17).
 // Runs, now, whatever the merchant's connected accounting allows - import new
@@ -60,6 +63,11 @@ export async function POST() {
       console.error('[merchant/accounting-sync] backend', res.status, JSON.stringify(data));
       return NextResponse.json({ error: 'failed' }, { status: 502 });
     }
+    // What the sync imported, or changed, gets its PDF now rather than at
+    // the next daily pass - the bookkeeper pressed the button because she did
+    // not want to wait (2026-11-29). Bounded; the send draws anything left.
+    const api = backendApi();
+    const pdfs = api ? await renderPending(api, session.id, 30_000).catch(() => null) : null;
     const failed: string[] = Array.isArray(data?.failed) ? data.failed : [];
     if (failed.length) console.error('[merchant/accounting-sync] steps failed', JSON.stringify(failed));
     // ⚠️ Two different failures, two different people. A READ that fails
@@ -77,6 +85,7 @@ export async function POST() {
       // Reached the accounting, which cannot report payments yet (Centas
       // before the bookkeeper imports the invoices). Not the key.
       notReporting: Array.isArray(data?.reached) && data.reached.length > 0,
+      pdfsCreated: pdfs?.done ?? 0,
     });
   } catch (err) {
     console.error('[merchant/accounting-sync] proxy failed', String(err));

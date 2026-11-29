@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
-import { backendApi, backendGet, loadSettings, renderLedgerRow } from '@/lib/ledger-render';
-import type { LedgerRow } from '@/lib/ledger-invoice-doc';
+import { backendApi, renderPending } from '@/lib/ledger-render';
 
 export const maxDuration = 60;
 
@@ -17,28 +16,8 @@ export const maxDuration = 60;
 async function topUpPdfs(merchantId: string, budgetMs: number): Promise<void> {
   const api = backendApi();
   if (!api) return;
-  const started = Date.now();
   try {
-    const settings = await loadSettings(api, merchantId);
-    if (!settings) return;
-    while (Date.now() - started < budgetMs) {
-      const pending = await backendGet<{ invoices?: LedgerRow[] }>(
-        api, '/api/plugin/merchant-invoices/pdf-pending', { merchant_id: merchantId, limit: '10' });
-      const rows = pending.status === 200 ? pending.body.invoices ?? [] : [];
-      if (!rows.length) return;
-      let stored = 0;
-      for (const row of rows) {
-        if (Date.now() - started >= budgetMs) return;
-        const bytes = await renderLedgerRow(row, settings);
-        const res = await fetch(`${api.base}/api/plugin/merchant-invoices/${row.id}/rendered-pdf`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'X-Internal-Token': api.token },
-          body: JSON.stringify({ merchant_id: merchantId, pdf_base64: Buffer.from(bytes).toString('base64') }),
-        });
-        if (res.ok) stored += 1;
-      }
-      if (!stored) return;
-    }
+    await renderPending(api, merchantId, budgetMs);
   } catch (err) {
     console.error('[merchant/invoices/send] PDF top-up failed', String(err));
   }

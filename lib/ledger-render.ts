@@ -33,3 +33,50 @@ export async function renderLedgerRow(row: LedgerRow, settings: IssueSettings, l
   const rendered = await renderInvoicePdf(ledgerInvoiceDoc(row, settings, layout));
   return rendered.bytes;
 }
+
+/**
+ * Draw and store the PDFs a merchant's imported rows still lack, ten per
+ * backend read, until done or out of time. Shared by the Settings button, the
+ * send route, the sync button and the backend's daily call, so all four draw
+ * the same document.
+ *
+ * ⚠️ Stops when a pass stores NOTHING - a row that keeps failing must not
+ * spin the loop for ever.
+ */
+export async function renderPending(
+  api: { base: string; token: string }, merchantId: string, budgetMs: number,
+): Promise<{ done: number; failed: string[]; remaining: number }> {
+  const started = Date.now();
+  const failed: string[] = [];
+  let done = 0;
+  let remaining = 0;
+  const settings = await loadSettings(api, merchantId);
+  if (!settings) return { done, failed, remaining: -1 };
+  while (Date.now() - started < budgetMs) {
+    const pending = await backendGet<{ remaining?: number; invoices?: LedgerRow[] }>(
+      api, '/api/plugin/merchant-invoices/pdf-pending', { merchant_id: merchantId, limit: '10' });
+    if (pending.status !== 200) break;
+    remaining = pending.body.remaining ?? 0;
+    const rows = (pending.body.invoices ?? []).filter((r) => !failed.includes(r.invoice_number));
+    if (!rows.length) break;
+    let stored = 0;
+    for (const row of rows) {
+      if (Date.now() - started >= budgetMs) break;
+      try {
+        const bytes = await renderLedgerRow(row, settings);
+        const res = await fetch(`${api.base}/api/plugin/merchant-invoices/${row.id}/rendered-pdf`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Internal-Token': api.token },
+          body: JSON.stringify({ merchant_id: merchantId, pdf_base64: Buffer.from(bytes).toString('base64') }),
+        });
+        if (res.ok) { stored += 1; done += 1; remaining -= 1; }
+        else failed.push(row.invoice_number);
+      } catch (err) {
+        console.error('[ledger-render] render failed', row.invoice_number, String(err));
+        failed.push(row.invoice_number);
+      }
+    }
+    if (!stored) break;
+  }
+  return { done, failed, remaining: Math.max(0, remaining) };
+}

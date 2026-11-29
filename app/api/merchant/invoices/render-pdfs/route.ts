@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
-import { backendApi, backendGet, loadSettings, renderLedgerRow } from '@/lib/ledger-render';
-import type { LedgerRow } from '@/lib/ledger-invoice-doc';
+import { backendApi, backendGet, renderPending } from '@/lib/ledger-render';
 
 export const runtime = 'nodejs';
 export const maxDuration = 60;
@@ -24,33 +23,9 @@ export async function POST() {
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   const api = backendApi();
   if (!api) return NextResponse.json({ error: 'Server misconfigured' }, { status: 500 });
-
-  const settings = await loadSettings(api, session.id);
-  if (!settings) return NextResponse.json({ error: 'settings' }, { status: 502 });
-
-  const pending = await backendGet<{ remaining?: number; invoices?: LedgerRow[] }>(
-    api, '/api/plugin/merchant-invoices/pdf-pending', { merchant_id: session.id, limit: '10' });
-  if (pending.status !== 200) return NextResponse.json({ error: 'upstream' }, { status: 502 });
-
-  let done = 0;
-  const failed: string[] = [];
-  for (const row of pending.body.invoices ?? []) {
-    try {
-      const bytes = await renderLedgerRow(row, settings);
-      const res = await fetch(`${api.base}/api/plugin/merchant-invoices/${row.id}/rendered-pdf`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'X-Internal-Token': api.token },
-        body: JSON.stringify({ merchant_id: session.id, pdf_base64: Buffer.from(bytes).toString('base64') }),
-      });
-      if (res.ok) done += 1;
-      else failed.push(row.invoice_number);
-    } catch (err) {
-      console.error('[render-pdfs] render failed', row.invoice_number, String(err));
-      failed.push(row.invoice_number);
-    }
-  }
-  const remaining = Math.max(0, (pending.body.remaining ?? 0) - done);
-  return NextResponse.json({ ok: true, done, failed, remaining });
+  const r = await renderPending(api, session.id, 40_000);
+  if (r.remaining < 0) return NextResponse.json({ error: 'settings' }, { status: 502 });
+  return NextResponse.json({ ok: true, ...r });
 }
 
 export async function GET() {

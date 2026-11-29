@@ -588,10 +588,22 @@ export default function ConnectionsSettingsPage() {
             because "who sends" decides whether a payer gets two letters. */}
         {accSystem === 'rivile' && accSentReady && (
           <div style={{ marginTop: 12 }}>
-            <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', cursor: 'pointer' }}>
-              <input type="checkbox" checked={accSent === true}
-                onChange={(e) => saveAccSent(e.target.checked)} style={{ marginTop: 3 }} />
-              <span>{t.settings.accSentLabel}</span>
+            {/* ⚠️ A choice between two senders, not a tick (2026-11-29): the
+                answer changes over time - SB „Žaluma" sent from HexaBee first
+                and may go back to Rivilė - and an unticked box read as "not
+                applicable" rather than as "HexaBee sends". It applies to
+                invoices imported FROM NOW ON; rows already in the ledger keep
+                the sender they were imported with. */}
+            <p style={{ margin: '0 0 6px', fontWeight: 600 }}>{t.settings.accSentLabel}</p>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+              <input type="radio" name="acc_sender" checked={accSent !== true}
+                onChange={() => saveAccSent(false)} />
+              <span>{t.settings.accSentHexabee}</span>
+            </label>
+            <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer' }}>
+              <input type="radio" name="acc_sender" checked={accSent === true}
+                onChange={() => saveAccSent(true)} />
+              <span>{t.settings.accSentAccounting}</span>
             </label>
             <p className="hb-note">{accSent === true ? t.settings.accSentOn : t.settings.accSentOff}</p>
             {accSent === true && profile?.slug && (
