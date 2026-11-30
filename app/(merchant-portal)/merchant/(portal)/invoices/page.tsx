@@ -10,6 +10,8 @@ import { useRouter } from 'next/navigation';
 import { useLang, type Dict } from '../../../i18n';
 import { isOnboardingComplete } from '@/lib/onboarding';
 import { isSettledToNothing } from '@/lib/invoice-amount';
+
+type SortKey = 'date' | 'payer' | 'number' | 'due' | 'amount';
 import { paidSourceKey, canReopen } from '@/lib/paid-source';
 import { awaitingSend } from '@/lib/invoice-source';
 import { SMS_PRICE_PER_SEGMENT } from '@/lib/sms-template';
@@ -148,6 +150,11 @@ export default function MerchantInvoicesPage() {
   // stops competing for attention, and a group that reopened itself on every
   // load would undo that.
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({});
+  // Search and column sorting (asked for by SB „Žaluma", 2026-11-30: 622 rows
+  // and no way to find one person). Both act WITHIN the groups below, never
+  // instead of them - the grouping is what tells the merchant what to do.
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 } | null>(null);
   const [preview, setPreview] = useState<SendPreview | null>(null);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [sending, setSending] = useState(false);
@@ -859,15 +866,51 @@ export default function MerchantInvoicesPage() {
     return 'scheduled';
   };
 
+  // Lithuanian letters fold to ASCII so "zaluma" finds "Žaluma", and a
+  // decimal comma or point both match an amount.
+  const fold = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  const needle = fold(search.trim());
+  const matches = (inv: Invoice) => {
+    if (!needle) return true;
+    const amt = inv.amount ? [inv.amount, inv.amount.replace('.', ',')] : [];
+    const hay = fold([inv.payer_name, inv.payer_email, inv.payer_email_cc, inv.payer_phone,
+      inv.invoice_number, inv.payment_purpose, ...amt].filter(Boolean).join(' '));
+    return needle.split(/\s+/).every(word => hay.includes(word));
+  };
+  const searching = needle.length > 0;
+  const sortValue = (inv: Invoice, key: SortKey): string | number => {
+    switch (key) {
+      case 'date': return inv.created_at ?? '';
+      case 'payer': return fold(inv.payer_name || inv.payer_email || '');
+      case 'number': return fold(inv.invoice_number ?? '');
+      case 'due': return inv.due_date ?? '';
+      case 'amount': return Number(inv.amount ?? 0);
+    }
+  };
+  const sortRows = (rows: Invoice[]) => {
+    if (!sort) return rows;
+    return [...rows].sort((a, b) => {
+      const x = sortValue(a, sort.key), y = sortValue(b, sort.key);
+      if (typeof x === 'number' && typeof y === 'number') return (x - y) * sort.dir;
+      return String(x).localeCompare(String(y), 'lt', { numeric: true }) * sort.dir;
+    });
+  };
+  const toggleSort = (key: SortKey) =>
+    setSort(cur => (cur?.key === key ? (cur.dir === 1 ? { key, dir: -1 } : null) : { key, dir: 1 }));
+  const sortMark = (key: SortKey) => (sort?.key === key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ' ↕');
+
   const grouped = (() => {
     const map = new Map<Group, Invoice[]>();
     for (const inv of invoices) {
+      if (!matches(inv)) continue;
       const g = groupOf(inv);
       const list = map.get(g);
       if (list) list.push(inv); else map.set(g, [inv]);
     }
+    for (const [g, rows] of map) map.set(g, sortRows(rows));
     return map;
   })();
+  const foundCount = searching ? [...grouped.values()].reduce((n, r) => n + r.length, 0) : 0;
 
   const groupLabel: Record<Group, string> = {
     unreadable: t.invoices.groupUnreadable,
@@ -893,8 +936,10 @@ export default function MerchantInvoicesPage() {
   const paidRowsShown = grouped.get('paid')?.length ?? 0;
   const paidSliced = paidTotalCount > paidRowsShown && paidPageSize > 0;
 
+  // While searching, every group counts only what matched - the server's paid
+  // total would claim matches the list does not show.
   const groupCount = (g: Group) =>
-    g === 'paid' ? Math.max(paidTotalCount, paidRowsShown) : (grouped.get(g)?.length ?? 0);
+    g === 'paid' && !searching ? Math.max(paidTotalCount, paidRowsShown) : (grouped.get(g)?.length ?? 0);
 
   const attentionTotal = ATTENTION.reduce((n, g) => n + groupCount(g), 0);
   const doneTotal = DONE.reduce((n, g) => n + groupCount(g), 0);
@@ -915,7 +960,9 @@ export default function MerchantInvoicesPage() {
         const rows = grouped.get(g) ?? [];
         if (rows.length === 0 && groupCount(g) === 0) continue;
         out.push({ kind: 'head', key: `h-${g}`, group: g });
-        const open = openGroups[g] ?? !collapsedByDefault;
+        // A search opens every group: a match hidden in a collapsed "paid"
+        // group is a search that found nothing, as far as the merchant can see.
+        const open = searching || (openGroups[g] ?? !collapsedByDefault);
         if (open) for (const inv of rows) out.push({ kind: 'inv', key: inv.id, inv });
       }
     };
@@ -1275,15 +1322,39 @@ export default function MerchantInvoicesPage() {
             <a className="hb-btn primary" href="/merchant/settings">{t.invoices.getBcc}</a>
           </div>
         ) : (
+          <>
+          <div className="hb-search-row">
+            <input
+              type="search"
+              className="hb-input"
+              placeholder={t.invoices.searchPlaceholder}
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+              aria-label={t.invoices.searchPlaceholder}
+            />
+            {searching && (
+              <>
+                <span className="hb-note">{t.invoices.searchFound(foundCount)}</span>
+                <button type="button" className="hb-btn sm" onClick={() => setSearch('')}>{t.invoices.searchClear}</button>
+              </>
+            )}
+          </div>
+          {searching && foundCount === 0 ? (
+            <p className="hb-note" style={{ padding: '12px 4px' }}>{t.invoices.searchNone}</p>
+          ) : (
           <div className="hb-table-wrap">
             <table className="hb-table">
               <thead>
                 <tr>
-                  <th>{t.invoices.thDate}</th>
-                  <th>{t.invoices.thPayer}</th>
-                  <th>{t.invoices.thInvoiceNo}</th>
-                  <th title={t.invoices.dueExplainer}>{t.invoices.thDue}</th>
-                  <th>{t.invoices.thAmount}</th>
+                  {([['date', t.invoices.thDate, undefined], ['payer', t.invoices.thPayer, undefined],
+                     ['number', t.invoices.thInvoiceNo, undefined], ['due', t.invoices.thDue, t.invoices.dueExplainer],
+                     ['amount', t.invoices.thAmount, undefined]] as [SortKey, string, string | undefined][]).map(([key, label, hint]) => (
+                    <th key={key} title={hint} aria-sort={sort?.key === key ? (sort.dir === 1 ? 'ascending' : 'descending') : 'none'}>
+                      <button type="button" className="hb-sort" onClick={() => toggleSort(key)} aria-label={t.invoices.sortBy(label)}>
+                        {label}<span aria-hidden="true">{sortMark(key)}</span>
+                      </button>
+                    </th>
+                  ))}
                   <th>{t.invoices.thStatus}</th>
                   <th>{t.invoices.thReminder}</th>
                   <th title={t.invoices.markPaidHint}>{t.invoices.thAction}</th>
@@ -1305,7 +1376,7 @@ export default function MerchantInvoicesPage() {
                     const g = item.group;
                     const count = groupCount(g);
                     const collapsible = DONE.includes(g);
-                    const open = openGroups[g] ?? !collapsible;
+                    const open = searching || (openGroups[g] ?? !collapsible);
                     const paidTotals = g === 'paid'
                       ? paidSummary.map(p => formatAmount(String(p.total), p.currency)).join(' · ')
                       : '';
@@ -1785,6 +1856,8 @@ export default function MerchantInvoicesPage() {
               </tbody>
             </table>
           </div>
+          )}
+          </>
         )}
       </div>
     </>

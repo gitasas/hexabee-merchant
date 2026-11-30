@@ -1096,3 +1096,11 @@
     display: none;
   }
 }
+
+/* Invoices: search and sortable headers (2026-11-30). */
+.hb-search-row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.hb-search-row .hb-input { flex: 1 1 280px; min-width: 0; }
+.hb-sort { background: none; border: none; padding: 0; font: inherit; color: inherit; cursor: pointer; text-transform: inherit; letter-spacing: inherit; white-space: nowrap; }
+.hb-sort:hover { text-decoration: underline; }
+.hb-sort span { opacity: .55; font-size: .85em; }
+th[aria-sort="ascending"] .hb-sort span, th[aria-sort="descending"] .hb-sort span { opacity: 1; }
