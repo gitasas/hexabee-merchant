@@ -854,6 +854,7 @@ const en = {
     retrySms: 'Try SMS again',
     error: 'Something went wrong. Please try again.',
     inNotice: 'In a payment notice',
+    smsNotConfigured: 'SMS cannot be sent until your Tele2 key is saved in Settings - Connections.',
   },
   accSync: {
     button: '🔄 Sync with accounting',
@@ -1974,6 +1975,7 @@ const lt: Dict = {
     retrySms: 'Bandyti SMS dar kartą',
     error: 'Kažkas nepavyko. Bandykite dar kartą.',
     inNotice: 'Mokėjimo pranešime',
+    smsNotConfigured: 'SMS negalima siųsti, kol Nustatymuose (Jungtys) neįrašytas jūsų Tele2 raktas.',
   },
   accSync: {
     button: '🔄 Sinchronizuoti su apskaita',

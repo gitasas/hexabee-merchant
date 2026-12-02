@@ -23,7 +23,7 @@ type Plan = {
 type Status = {
   notices: number; open: number; emailed: number; texted: number;
   email_waiting: number; sms_waiting: number; email_failed: number; sms_failed: number;
-  invoices: number; sample_url: string | null;
+  invoices: number; sample_url: string | null; sms_configured?: boolean;
 };
 type Msg = { ok: boolean; text: (t: Dict) => string };
 
@@ -150,6 +150,9 @@ export default function NoticesCard({ onChange }: { onChange: () => void }) {
           )}
         </p>
       )}
+      {status.notices > 0 && status.sms_waiting > 0 && status.sms_configured === false && (
+        <p className="hb-note">{t.notices.smsNotConfigured}</p>
+      )}
       {(status.email_failed > 0 || status.sms_failed > 0) && (
         <p className="hb-msg err">{t.notices.failed(status.email_failed, status.sms_failed)}</p>
       )}
@@ -167,7 +170,7 @@ export default function NoticesCard({ onChange }: { onChange: () => void }) {
               {t.notices.sendEmail(status.email_waiting)}
             </button>
             <button type="button" className="hb-btn primary" onClick={() => setConfirm('sms')}
-              disabled={!!busy || status.sms_waiting === 0}>
+              disabled={!!busy || status.sms_waiting === 0 || status.sms_configured === false}>
               {t.notices.sendSms(status.sms_waiting)}
             </button>
             {status.email_failed > 0 && (

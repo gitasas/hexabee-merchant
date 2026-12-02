@@ -376,6 +376,25 @@ the fee mode says payer), but it was built for Montonio, where it is the only
 way a counter payment can work at all. Fits €50+ tickets - €0.49 on a €3 coffee
 is 16 %.
 
+## Payment notices - one payment for several older invoices (2026-12-02)
+
+`/n/<token>` (`app/n/[token]/NoticeScreen.tsx`, `/api/notice/[token]`) lists a
+payer's unpaid invoices from earlier periods; they tick which to pay and pay
+them in one Montonio payment. The backend builds and sends the notices
+(`hexabee-backend/app/notices.py`); the Invoices page carries `NoticesCard`.
+
+- ⚠️ **`/api/payment/montonio` takes the notice branch ONLY when
+  `notice_token` is present.** The amount is the sum of the ticked rows still
+  open (`lib/notice-charge.ts`, never the browser's figure), a ticked row no
+  longer open refuses with 409, and the insert carries `covered_invoice_ids`.
+  Every other payment runs the original code unchanged.
+- The webhook closes `covered_invoice_ids` in its own statement and its own
+  try, after the old reference match, so it cannot affect that path.
+- Rows with `notice_id` are not "unsent" on the Invoices page and are left out
+  of the send preview: they go out inside the notice.
+- `npm run verify:notice` pins the selection and the purpose; it fails when the
+  stale-selection guard is removed.
+
 ## Invoice ledger
 
 `merchant_invoices` is written by the Python backend from BCC'd invoices.
