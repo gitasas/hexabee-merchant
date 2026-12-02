@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { montonioFee, visibleMethods } from '@/app/pay/methods';
-import { findNotice, openNoticeInvoices } from '@/lib/notice';
+import { describeInvoice, findNotice, openNoticeInvoices } from '@/lib/notice';
 
 /**
  * A payment notice as its payer sees it: who it is from, and the invoices
@@ -53,6 +53,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
         currency: (i.currency || 'EUR').toUpperCase(),
         issue_date: i.issue_date,
         due_date: i.due_date,
+        description: describeInvoice(i.line_items),
+        has_pdf: !!i.has_pdf,
       })),
     });
   } catch (err) {

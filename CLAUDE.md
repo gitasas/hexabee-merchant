@@ -394,6 +394,10 @@ them in one Montonio payment. The backend builds and sends the notices
   of the send preview: they go out inside the notice.
 - `npm run verify:notice` pins the selection and the purpose; it fails when the
   stale-selection guard is removed.
+- Each invoice shows what it was for (`describeInvoice`, the same rule as the
+  backend letter's `describe()`) and, where a PDF is stored, a "View invoice"
+  link served by `/api/notice/<token>/invoice/<id>` - only for an invoice that
+  belongs to that notice, so a guessed id opens nothing.
 
 ## Invoice ledger
 

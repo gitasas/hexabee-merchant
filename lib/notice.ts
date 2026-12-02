@@ -20,7 +20,11 @@ export type NoticeRow = {
 export type NoticeInvoice = OpenNoticeInvoice & {
   issue_date: string | null;
   due_date: string | null;
+  line_items: unknown;
+  has_pdf: boolean;
 };
+
+export { describeInvoice } from '@/lib/notice-charge';
 
 export async function findNotice(token: string, merchantId?: string): Promise<NoticeRow | null> {
   if (!NOTICE_TOKEN_RE.test(token)) return null;
@@ -37,7 +41,8 @@ export async function openNoticeInvoices(notice: NoticeRow): Promise<NoticeInvoi
   return query<NoticeInvoice>(
     `SELECT id, invoice_number, amount, currency,
             to_char(issue_date, 'YYYY-MM-DD') AS issue_date,
-            to_char(due_date, 'YYYY-MM-DD') AS due_date
+            to_char(due_date, 'YYYY-MM-DD') AS due_date,
+            line_items, (pdf_bytes IS NOT NULL) AS has_pdf
        FROM merchant_invoices
       WHERE merchant_id = $1 AND notice_id = $2
         AND status = 'issued' AND amount > 0 AND invoice_number IS NOT NULL

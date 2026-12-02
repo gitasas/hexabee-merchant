@@ -72,6 +72,7 @@ const en = {
     stale: 'Some of these invoices were paid in the meantime - the list has been refreshed.',
     choose: 'Choose how to pay',
     for: 'For',
+    viewInvoice: 'View invoice',
   },
   tap: {
     title: 'Pay at the counter',
@@ -346,6 +347,7 @@ const lt: PayDict = {
     stale: 'Dalis sąskaitų ką tik buvo apmokėta - sąrašas atnaujintas.',
     choose: 'Pasirinkite, kaip mokėti',
     for: 'Mokėtojas',
+    viewInvoice: 'Peržiūrėti sąskaitą',
   },
   tap: {
     title: 'Apmokėjimas vietoje',

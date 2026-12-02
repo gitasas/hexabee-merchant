@@ -837,8 +837,9 @@ const en = {
     rebuild: (n: number) => `Add ${n} new invoice(s) to the notices`,
     building: 'Preparing...',
     built: (notices: number, invoices: number) => `${notices} notices prepared, ${invoices} invoices in them. Nothing has been sent.`,
-    status: (notices: number, open: number, emailed: number, texted: number) =>
-      `${notices} notices (${open} still unpaid). Emailed: ${emailed}. Texted: ${texted}.`,
+    status: (notices: number, open: number, emailed: number, texted: number, reminded: number) =>
+      `${notices} notices (${open} still unpaid). Emailed: ${emailed}. Texted: ${texted}. Reminded: ${reminded}.`,
+    remindersNote: 'Reminders for these go out per notice - one letter about all of a payer\'s older invoices - on your reminder schedule, counted from the day the notice was emailed. Only while reminders are switched on.',
     sample: 'Open a sample notice',
     sendEmail: (n: number) => `Send by email (${n})`,
     sendSms: (n: number) => `Send by SMS (${n})`,
@@ -1958,8 +1959,9 @@ const lt: Dict = {
     rebuild: (n: number) => `Įtraukti ${n} naujas sąskaitas į pranešimus`,
     building: 'Ruošiama...',
     built: (notices: number, invoices: number) => `Paruošta pranešimų: ${notices}, sąskaitų juose: ${invoices}. Niekas neišsiųsta.`,
-    status: (notices: number, open: number, emailed: number, texted: number) =>
-      `Pranešimų: ${notices} (neapmokėtų: ${open}). Išsiųsta el. paštu: ${emailed}. SMS: ${texted}.`,
+    status: (notices: number, open: number, emailed: number, texted: number, reminded: number) =>
+      `Pranešimų: ${notices} (neapmokėtų: ${open}). Išsiųsta el. paštu: ${emailed}. SMS: ${texted}. Priminta: ${reminded}.`,
+    remindersNote: 'Priminimai šioms sąskaitoms siunčiami pagal pranešimą - vienas laiškas apie visas mokėtojo senas sąskaitas - pagal jūsų priminimų grafiką, skaičiuojant nuo pranešimo išsiuntimo dienos. Tik kai priminimai įjungti.',
     sample: 'Atidaryti pranešimo pavyzdį',
     sendEmail: (n: number) => `Siųsti el. paštu (${n})`,
     sendSms: (n: number) => `Siųsti SMS (${n})`,

@@ -21,7 +21,7 @@ type Plan = {
   skipped_no_code: number; skipped_no_date: number;
 };
 type Status = {
-  notices: number; open: number; emailed: number; texted: number;
+  notices: number; open: number; emailed: number; texted: number; reminded?: number;
   email_waiting: number; sms_waiting: number; email_failed: number; sms_failed: number;
   invoices: number; sample_url: string | null; sms_configured?: boolean;
 };
@@ -144,12 +144,13 @@ export default function NoticesCard({ onChange }: { onChange: () => void }) {
 
       {status.notices > 0 && (
         <p className="hb-note" style={{ marginTop: 8 }}>
-          {t.notices.status(status.notices, status.open, status.emailed, status.texted)}
+          {t.notices.status(status.notices, status.open, status.emailed, status.texted, status.reminded ?? 0)}
           {status.sample_url && (
             <>{' '}<a href={status.sample_url} target="_blank" rel="noreferrer">{t.notices.sample}</a></>
           )}
         </p>
       )}
+      {status.notices > 0 && <p className="hb-note">{t.notices.remindersNote}</p>}
       {status.notices > 0 && status.sms_waiting > 0 && status.sms_configured === false && (
         <p className="hb-note">{t.notices.smsNotConfigured}</p>
       )}

@@ -71,6 +71,15 @@ eq('purpose: numbers dropped whole, never cut mid-number',
   long.replace(' Z2163 Darius Oliškevičius', '').split(', ').every(n => many.includes(n)), true);
 eq('purpose: no name still carries the code', mod.noticePurpose(['Ž1'], 'Z1', null), 'Ž1 Z1');
 
+// The same case as check_notices.py, so the page and the letter name an
+// invoice identically.
+eq('description: each line once, in order', mod.describeInvoice([
+  { description: 'Metinis Bendrijos mokestis', amount: '60' },
+  { description: 'Mokestis už 2024m. 01-12 mėn.', amount: null },
+  { description: 'Metinis Bendrijos mokestis', amount: '5' },
+]), 'Metinis Bendrijos mokestis, Mokestis už 2024m. 01-12 mėn.');
+eq('description: no lines, nothing', mod.describeInvoice(null), '');
+
 lib.cleanup();
 if (failures) { console.log(`\n${failures} FAILED`); process.exit(1); }
 console.log('\nall ok');

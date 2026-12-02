@@ -77,3 +77,23 @@ export function noticePurpose(numbers: string[], code: string | null, name: stri
   }
   return head.slice(0, NOTICE_PURPOSE_MAX).trim() || nums.join(', ').slice(0, NOTICE_PURPOSE_MAX);
 }
+
+const DESCRIBE_MAX = 160;
+
+/**
+ * What an invoice was for, from its own lines - every description once, in
+ * order. ⚠️ The same rule as `describe()` in hexabee-backend/app/notices.py,
+ * which puts it in the letter: the page and the letter must name an invoice
+ * the same way. Both are pinned (`verify:notice`, `check_notices.py`).
+ */
+export function describeInvoice(lineItems: unknown): string {
+  if (!Array.isArray(lineItems)) return '';
+  const seen: string[] = [];
+  for (const item of lineItems) {
+    if (!item || typeof item !== 'object') continue;
+    const text = String((item as { description?: unknown }).description ?? '').split(/\s+/).filter(Boolean).join(' ');
+    if (text && !seen.includes(text)) seen.push(text);
+  }
+  const out = seen.join(', ');
+  return out.length <= DESCRIBE_MAX ? out : out.slice(0, DESCRIBE_MAX - 1).trimEnd() + '…';
+}

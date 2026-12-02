@@ -11,6 +11,8 @@ type NoticeInvoice = {
   currency: string;
   issue_date: string | null;
   due_date: string | null;
+  description: string;
+  has_pdf: boolean;
 };
 
 type NoticeData = {
@@ -161,7 +163,23 @@ export default function NoticeScreen({ token }: { token: string }) {
                         aria-label={inv.invoice_number}
                       />
                     </td>
-                    <td style={{ ...cell, fontWeight: 600 }}>{inv.invoice_number}</td>
+                    <td style={cell}>
+                      <span style={{ fontWeight: 600 }}>{inv.invoice_number}</span>
+                      {inv.description && (
+                        <span style={{ display: 'block', fontSize: 12, color: 'var(--muted)', fontWeight: 400 }}>{inv.description}</span>
+                      )}
+                      {inv.has_pdf && (
+                        <a
+                          href={`/api/notice/${encodeURIComponent(token)}/invoice/${inv.id}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={e => e.stopPropagation()}
+                          style={{ display: 'inline-block', fontSize: 12, marginTop: 2 }}
+                        >
+                          {t.notice.viewInvoice}
+                        </a>
+                      )}
+                    </td>
                     <td style={{ ...cell, color: 'var(--muted)' }}>{inv.issue_date ?? ''}</td>
                     <td style={{ ...cell, textAlign: 'right', whiteSpace: 'nowrap' }}>{money(Math.round(inv.amount * 100))}</td>
                   </tr>
