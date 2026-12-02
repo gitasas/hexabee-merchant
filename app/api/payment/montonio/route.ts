@@ -3,6 +3,8 @@ import { randomUUID } from 'crypto';
 import { query, queryOne } from '@/lib/db';
 import { PLATFORM_FEE_EUR, PROCESSING_FEE_EUR } from '@/app/pay/methods';
 import { montonioReference } from '@/lib/payment-reference';
+import { findNotice, openNoticeInvoices } from '@/lib/notice';
+import { noticePurpose, selectFromNotice } from '@/lib/notice-charge';
 
 // Montonio counterpart of /api/payment/stripe. Same division of labour: this
 // route owns the merchant_payments row, the Node backend owns talking to the
@@ -153,6 +155,8 @@ export async function POST(req: NextRequest) {
       payment_link_short_id,
       payment_purpose: purposeFromRequest,
       pos_request_id,
+      notice_token,
+      invoice_ids,
     } = body;
 
     if (!merchantSlug) {
@@ -186,7 +190,31 @@ export async function POST(req: NextRequest) {
     const paymentId = randomUUID();
     const paymentMethod = method === 'cardPayments' ? 'cardPayments' : 'paymentInitiation';
 
-    const invoiceAmount = Number(String(amount).replace(',', '.'));
+    // ⚠️ A payment notice (hexabee-backend/app/notices.py): several older
+    // invoices in ONE payment. Everything that decides money is read here from
+    // the ledger - the amount is the sum of the ticked rows still open, never
+    // the browser's figure, and a ticked row that is no longer open refuses the
+    // payment so nobody pays an invoice twice. Without `notice_token` none of
+    // this runs and the route is exactly what it was.
+    let notice: { ids: string[]; reference: string; purpose: string; amount: number } | null = null;
+    if (typeof notice_token === 'string' && notice_token.trim()) {
+      const found = await findNotice(notice_token.trim(), merchant.id);
+      if (!found) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      const picked = selectFromNotice(await openNoticeInvoices(found), invoice_ids);
+      if (!picked.ok) {
+        return NextResponse.json({ error: picked.error }, { status: picked.error === 'stale' ? 409 : 400 });
+      }
+      notice = {
+        ids: picked.ids,
+        // The oldest ticked invoice. Fee documents and exports key on
+        // `reference`, and this one names the right buyer.
+        reference: picked.numbers[0],
+        purpose: noticePurpose(picked.numbers, found.payer_code, found.payer_name),
+        amount: picked.amountCents / 100,
+      };
+    }
+
+    const invoiceAmount = notice ? notice.amount : Number(String(amount).replace(',', '.'));
     if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
@@ -196,9 +224,9 @@ export async function POST(req: NextRequest) {
     const coversProcessing = await payerCoversProcessing(
       merchant,
       String(merchantSlug),
-      payment_link_short_id,
+      notice ? undefined : payment_link_short_id,
       invoiceAmount,
-      typeof pos_request_id === 'string' && UUID_RE.test(pos_request_id)
+      !notice && typeof pos_request_id === 'string' && UUID_RE.test(pos_request_id)
     );
     // All of it, or none of it (corrected 2026-09-24). "The merchant covers the
     // fee" means the payer's total is the invoice amount - HexaBee still invoices
@@ -245,6 +273,10 @@ export async function POST(req: NextRequest) {
         console.warn('[montonio] payment_purpose lookup failed, using reference', String(err));
       }
     }
+
+    // A notice composes its own purpose: every ticked number, then the buyer's
+    // code and name - what the bookkeeper reconciles by.
+    if (notice) paymentDescription = notice.purpose;
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (process.env.BACKEND_API_TOKEN) {
@@ -297,6 +329,32 @@ export async function POST(req: NextRequest) {
 
     // Only recorded once the provider accepted the order, so a failed create
     // never leaves an orphan row the webhook could never resolve.
+    if (notice) {
+      // Separate statement so the ordinary insert below stays as it was. The
+      // webhook closes every id in `covered_invoice_ids` when this is paid.
+      await query(
+        `INSERT INTO merchant_payments (id, merchant_id, provider, provider_payment_id, amount, currency, reference, payer_fee, covered_invoice_ids, payment_description, status, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::uuid[], $10, 'initiated', NOW())`,
+        [
+          paymentId,
+          merchant.id,
+          METHOD_TO_PROVIDER[paymentMethod] ?? 'montonio_bank',
+          data.order_uuid ?? null,
+          chargedAmount,
+          currency ?? 'EUR',
+          notice.reference,
+          feeCharged,
+          notice.ids,
+          notice.purpose,
+        ]
+      );
+      return NextResponse.json({
+        ...data,
+        invoice_amount: invoiceAmount,
+        payer_fee: feeCharged,
+        charged_amount: chargedAmount,
+      });
+    }
     await query(
       `INSERT INTO merchant_payments (id, merchant_id, provider, provider_payment_id, amount, currency, reference, payment_link_short_id, payer_fee, status, created_at)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'initiated', NOW())`,

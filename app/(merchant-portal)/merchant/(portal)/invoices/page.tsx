@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import LetterEditor from './LetterEditor';
 import StatementImport from './StatementImport';
 import AccountingSync from './AccountingSync';
+import NoticesCard from './NoticesCard';
 import ExportDocuments from './ExportDocuments';
 import { useRouter } from 'next/navigation';
 import { useLang, type Dict } from '../../../i18n';
@@ -72,6 +73,8 @@ type Invoice = {
   // address gets this and never a letter, so one NULL must not be read as
   // "we have not contacted them".
   sms_sent_at: string | null;
+  // Set when this older invoice goes out inside a payment notice.
+  notice_id?: string | null;
   // How the invoice reached us: 'bcc' (the merchant emailed it from their own
   // mail client and copied us) or 'upload' (they handed us the file to send).
   // It is what separates "we have not sent this" from "we were never the one
@@ -862,7 +865,9 @@ export default function MerchantInvoicesPage() {
     // No way to reach them yet. An uploaded invoice carries no address until
     // the recipient is matched, and no reminder can go out until it is.
     if (!inv.payer_email && !inv.payer_phone) return 'noRecipient';
-    if (awaitingSend(inv)) return 'unsent';
+    // An older invoice in a payment notice is sent inside the notice (the card
+    // above), so it is not work waiting for the invoice batch.
+    if (!inv.notice_id && awaitingSend(inv)) return 'unsent';
     return 'scheduled';
   };
 
@@ -1199,6 +1204,10 @@ export default function MerchantInvoicesPage() {
           )}
         </div>
       )}
+
+      {/* Older debts, one notice per payer (NoticesCard). Hidden for any
+          merchant whose invoices carry no buyer code. */}
+      <NoticesCard onChange={() => loadInvoices(true)} />
 
       {/* The SMS batch, for the customers the email batch cannot reach.
           Shown only when there is actually somebody to text, so a merchant

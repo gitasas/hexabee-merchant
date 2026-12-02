@@ -74,6 +74,33 @@ export async function GET(
       }
     }
 
+    // A payment notice paid several invoices at once: the receipt names all of
+    // them and the purpose that actually went to the bank. Its own query, so a
+    // missing column (backend deploy pending) costs only this.
+    let reference = row.reference ?? '';
+    let noticeToken: string | null = null;
+    try {
+      const n = await queryOne<{ description: string | null; numbers: string | null; token: string | null }>(
+        `SELECT p.payment_description AS description,
+                (SELECT n.token FROM merchant_notices n
+                   JOIN merchant_invoices i ON i.notice_id = n.id
+                  WHERE i.id = p.covered_invoice_ids[1]) AS token,
+                (SELECT string_agg(i.invoice_number, ', ' ORDER BY i.issue_date NULLS LAST, i.invoice_number)
+                   FROM merchant_invoices i
+                  WHERE i.merchant_id = p.merchant_id AND i.id = ANY(p.covered_invoice_ids)) AS numbers
+           FROM merchant_payments p
+          WHERE p.id = $1 AND p.covered_invoice_ids IS NOT NULL`,
+        [paymentId]
+      );
+      if (n) {
+        if (n.numbers) reference = n.numbers;
+        paymentPurpose = n.description?.trim() || paymentPurpose;
+        noticeToken = n.token;
+      }
+    } catch (err) {
+      console.warn('[receipt] notice lookup failed', String(err));
+    }
+
     const amountTotal = row.amount != null ? Math.round(Number(row.amount) * 100) : null;
     // What the payer was charged on top of the invoice. Rows written before the
     // column existed have null here, and the receipt then shows the total only
@@ -94,7 +121,10 @@ export async function GET(
       payer_fee: payerFee,
       invoice_amount: amountTotal != null && payerFee != null ? amountTotal - payerFee : null,
       metadata: {
-        reference: row.reference ?? '',
+        reference,
+        // Set only for a notice payment: "try again" goes back to the notice,
+        // not to one invoice of it.
+        notice_token: noticeToken,
         // Null unless this merchant's payments really carry it. The receipt then
         // shows it as the purpose and keeps the reference on its own line - the
         // payer's own accounting still needs to know which invoice was paid.

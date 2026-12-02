@@ -62,7 +62,7 @@ function breakdownText(items: unknown, currency: string | null): string {
     .join('\n');
 }
 
-const SELECT = (hasSendColumns: boolean) => `
+const SELECT = (hasSendColumns: boolean, hasNotice = true) => `
   SELECT id, payer_name, payer_email, payer_email_cc, invoice_number, amount, currency, due_date,
          ${hasSendColumns ? 'line_items, sent_at' : 'NULL::jsonb AS line_items, NULL::timestamp AS sent_at'}
     FROM merchant_invoices
@@ -73,6 +73,9 @@ const SELECT = (hasSendColumns: boolean) => `
      -- merchant already emailed those to the payer themselves; 'issued' rows
      -- are documents HexaBee produced and has yet to deliver.
      AND source IN ('upload', 'issued')
+     -- An older invoice in a payment notice goes out inside that notice, never
+     -- on its own as well. Mirrors the batch in routes/plugin.py.
+     ${hasNotice ? 'AND notice_id IS NULL' : ''}
    ORDER BY created_at DESC
    -- ⚠️ Not 500 (2026-11-29): SB „Žaluma" hold 622 open rows, and the cap made
    -- the card read "314 ready, 186 will not go" when 382 and 240 is the truth.
@@ -85,7 +88,14 @@ export async function GET() {
 
   let rows: Row[] = [];
   try {
-    rows = await query<Row>(SELECT(true), [session.id]);
+    try {
+      rows = await query<Row>(SELECT(true), [session.id]);
+    } catch (err) {
+      // Backend migration pending: the notice column is not there yet, so no
+      // row can be in a notice either.
+      if (!/notice_id/.test(String(err))) throw err;
+      rows = await query<Row>(SELECT(true, false), [session.id]);
+    }
   } catch (err) {
     if (!/sent_at/.test(String(err))) {
       // The ledger table may not exist at all in a fresh environment.
@@ -93,7 +103,7 @@ export async function GET() {
       return NextResponse.json({ ready: [], blocked: [], alreadySent: 0, sample: null });
     }
     console.warn('[send-preview] send columns missing - backend deploy pending');
-    rows = await query<Row>(SELECT(false), [session.id]);
+    rows = await query<Row>(SELECT(false, false), [session.id]);
   }
 
   const alreadySent = rows.filter(r => r.sent_at).length;

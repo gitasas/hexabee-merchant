@@ -334,7 +334,9 @@ function PaymentSuccessContent() {
   const isUnknown = !loading && !session;
   // Reference only - amount_total is what was charged, fee included, and
   // prefilling it would have the fee added a second time on the retry.
-  const retryHref = session?.metadata?.merchant_slug
+  const retryHref = session?.metadata?.notice_token
+    ? `/n/${encodeURIComponent(session.metadata.notice_token)}`
+    : session?.metadata?.merchant_slug
     ? `/pay/${session.metadata.merchant_slug}?r=${encodeURIComponent(session.metadata?.reference ?? '')}`
     : null;
 

@@ -19,7 +19,8 @@
     "verify:invoice-issue": "node scripts/verify-invoice-issue.mjs",
     "verify:invoice-manual": "node scripts/verify-invoice-manual.mjs",
     "verify:bank-statement": "node scripts/verify-bank-statement.mjs",
-    "verify:ledger-doc": "node scripts/verify-ledger-doc.mjs"
+    "verify:ledger-doc": "node scripts/verify-ledger-doc.mjs",
+    "verify:notice": "node scripts/verify-notice.mjs"
   },
   "dependencies": {
     "@types/qrcode": "^1.5.6",

@@ -28,6 +28,9 @@ type InvoiceRow = {
   // 'bcc' (the merchant emailed it themselves) or 'upload' (we still have to).
   // The page needs it to tell "not sent yet" from "sent, just not by us".
   source: string | null;
+  // The payment notice an older invoice is collected under; such a row goes
+  // out inside the notice, never on its own.
+  notice_id: string | null;
 };
 
 // Columns the backend adds by migration. This app can deploy first, and then the
@@ -49,6 +52,7 @@ const OPTIONAL: Record<string, string> = {
   // empty the "not sent yet" group and lose real work silently; guessing
   // 'upload' would put every BCC row back in it.
   source: 'NULL::text AS source',
+  notice_id: 'NULL::uuid AS notice_id',
 };
 
 // Optional columns that are selected as an expression rather than by name.

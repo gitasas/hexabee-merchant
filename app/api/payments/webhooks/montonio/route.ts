@@ -249,6 +249,28 @@ async function handleOrderToken(orderToken: string) {
     } catch (err) {
       console.error('[Montonio webhook] invoice-ledger match failed', String(err));
     }
+
+    // A payment notice settles several invoices at once (app/notices.py in the
+    // backend). Only a payment created from a notice carries
+    // `covered_invoice_ids`; on every other payment this updates nothing, and
+    // the match above has already done exactly what it always did. Its own
+    // try, so a failure here can never touch that path. Idempotent through the
+    // same `status = 'issued'` guard, so a redelivery is harmless.
+    try {
+      await query(
+        `UPDATE merchant_invoices i
+            SET status = 'paid', paid_at = NOW(), paid_source = 'hexabee'
+           FROM merchant_payments p
+          WHERE p.id = $1
+            AND p.covered_invoice_ids IS NOT NULL
+            AND i.merchant_id = p.merchant_id
+            AND i.status = 'issued'
+            AND i.id = ANY(p.covered_invoice_ids)`,
+        [ref]
+      );
+    } catch (err) {
+      console.error('[Montonio webhook] notice settlement failed', String(err));
+    }
   }
 
   return NextResponse.json({ received: true });
