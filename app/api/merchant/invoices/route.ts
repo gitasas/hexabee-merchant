@@ -192,5 +192,29 @@ export async function GET() {
     console.warn('[merchant/invoices] purpose flag unreadable, hiding the column', String(err));
   }
 
-  return NextResponse.json({ invoices, usesInvoicePurpose, paidSummary, paidPageSize: PAID_PAGE });
+  // When the payment notice an older invoice belongs to went out. Sending a
+  // notice stamps the NOTICE, never its invoices' own `sent_at`, so without
+  // this the Invoices page showed every one of them as never sent - while the
+  // payers had the letter and were paying it (SB „Žaluma", 2026-12-02).
+  // Guarded: a ledger without these dates beats no ledger.
+  const noticeInfo: Record<string, { sent_at: string | null; sms_sent_at: string | null; token: string }> = {};
+  if (invoices.some(i => i.notice_id)) {
+    try {
+      const rows = await query<{ id: string; token: string; sent_at: string | null; sms_sent_at: string | null }>(
+        'SELECT id, token, sent_at, sms_sent_at FROM merchant_notices WHERE merchant_id = $1',
+        [session.id]
+      );
+      for (const r of rows) noticeInfo[r.id] = { sent_at: r.sent_at, sms_sent_at: r.sms_sent_at, token: r.token };
+    } catch (err) {
+      console.warn('[merchant/invoices] notices unreadable, rows shown without their notice', String(err));
+    }
+  }
+  const withNotice = invoices.map(i => {
+    const n = i.notice_id ? noticeInfo[i.notice_id] : undefined;
+    return n
+      ? { ...i, notice_sent_at: n.sent_at, notice_sms_sent_at: n.sms_sent_at, notice_token: n.token }
+      : i;
+  });
+
+  return NextResponse.json({ invoices: withNotice, usesInvoicePurpose, paidSummary, paidPageSize: PAID_PAGE });
 }

@@ -16,6 +16,7 @@ type SortKey = 'date' | 'payer' | 'number' | 'due' | 'amount';
 import { paidSourceKey, canReopen } from '@/lib/paid-source';
 import { awaitingSend } from '@/lib/invoice-source';
 import { SMS_PRICE_PER_SEGMENT } from '@/lib/sms-template';
+import { CHECKOUT_URL } from '@/lib/checkout-url';
 
 /**
  * A message held in state is held as a FUNCTION of the dictionary, never as a
@@ -75,6 +76,11 @@ type Invoice = {
   sms_sent_at: string | null;
   // Set when this older invoice goes out inside a payment notice.
   notice_id?: string | null;
+  // When that notice went out, and its public page. A notice stamps itself,
+  // never the invoice's own sent_at, so these are what say it was sent.
+  notice_sent_at?: string | null;
+  notice_sms_sent_at?: string | null;
+  notice_token?: string | null;
   // How the invoice reached us: 'bcc' (the merchant emailed it from their own
   // mail client and copied us) or 'upload' (they handed us the file to send).
   // It is what separates "we have not sent this" from "we were never the one
@@ -1693,7 +1699,30 @@ export default function MerchantInvoicesPage() {
                             )}
                           </div>
                         )}
-                        {inv.status === 'issued' ? (
+                        {/* An older invoice inside a payment notice is sent,
+                            and chased, as part of that notice - one letter per
+                            payer. A per-invoice reminder here would send them a
+                            second, separate letter about one of the invoices
+                            the notice already lists, so the row says where it
+                            went instead of offering that button. */}
+                        {inv.status === 'issued' && inv.notice_id ? (
+                          <div>
+                            <p className="hb-note">
+                              {inv.notice_sent_at
+                                ? t.invoices.noticeSentOn(formatDate(inv.notice_sent_at))
+                                : inv.notice_sms_sent_at ? null : t.invoices.noticeNotSent}
+                            </p>
+                            {inv.notice_sms_sent_at && (
+                              <p className="hb-note">{t.invoices.noticeSmsOn(formatDate(inv.notice_sms_sent_at))}</p>
+                            )}
+                            {inv.notice_token && (
+                              <a className="hb-note" href={`${CHECKOUT_URL}/n/${inv.notice_token}`}
+                                 target="_blank" rel="noreferrer">
+                                {t.invoices.noticeOpen}
+                              </a>
+                            )}
+                          </div>
+                        ) : inv.status === 'issued' ? (
                           <div>
                             <button
                               type="button"

@@ -392,6 +392,14 @@ them in one Montonio payment. The backend builds and sends the notices
   try, after the old reference match, so it cannot affect that path.
 - Rows with `notice_id` are not "unsent" on the Invoices page and are left out
   of the send preview: they go out inside the notice.
+- ⚠️ **Sending a notice stamps the NOTICE, never the invoice's own `sent_at`**
+  (2026-12-02). So `/api/merchant/invoices` attaches `notice_sent_at`,
+  `notice_sms_sent_at` and `notice_token` to each notice row, and the row
+  says "Sent in a payment notice <date>" with a link to `/n/<token>` instead
+  of the per-invoice reminder and SMS buttons - those would send the payer a
+  second, separate letter about one invoice the notice already lists. Found
+  by SB „Žaluma" on their first send day: the rows sat in "overdue" looking
+  unsent while payers were paying the notice.
 - `npm run verify:notice` pins the selection and the purpose; it fails when the
   stale-selection guard is removed.
 - Each invoice shows what it was for (`describeInvoice`, the same rule as the
