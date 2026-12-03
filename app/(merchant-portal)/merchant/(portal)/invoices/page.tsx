@@ -1495,7 +1495,7 @@ export default function MerchantInvoicesPage() {
                             // Known who, not known where. Asking here - beside the
                             // name the invoice itself prints - is the only moment
                             // the merchant has the answer in front of them.
-                            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                               <input
                                 type="email"
                                 className="hb-input sm"
@@ -1503,7 +1503,7 @@ export default function MerchantInvoicesPage() {
                                 value={assignEmail[inv.id] ?? ''}
                                 onChange={e => setAssignEmail(m => ({ ...m, [inv.id]: e.target.value }))}
                                 onKeyDown={e => { if (e.key === 'Enter') handleAssignPayer(inv.id); }}
-                                style={{ minWidth: 0, flex: 1 }}
+                                style={{ minWidth: 160, flex: '1 1 160px' }}
                                 autoFocus={!!emailOpen[inv.id]}
                               />
                               <button
