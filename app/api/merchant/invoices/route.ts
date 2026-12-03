@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
+import { liveRole, seesTotals } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
 
 type InvoiceRow = {
@@ -216,5 +217,10 @@ export async function GET() {
       : i;
   });
 
-  return NextResponse.json({ invoices: withNotice, usesInvoicePurpose, paidSummary, paidPageSize: PAID_PAGE });
+  // An administrator gets the count of paid invoices, never their sum
+  // (2026-12-03). The rows still carry each invoice's own amount - chasing a
+  // debt needs it - and the page does not add them up for her.
+  const totalsVisible = seesTotals(await liveRole(session));
+  if (!totalsVisible) paidSummary = paidSummary.map(p => ({ ...p, total: 0 }));
+  return NextResponse.json({ invoices: withNotice, usesInvoicePurpose, paidSummary, paidPageSize: PAID_PAGE, totalsVisible });
 }

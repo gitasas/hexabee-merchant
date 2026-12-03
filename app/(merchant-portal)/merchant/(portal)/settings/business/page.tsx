@@ -57,7 +57,7 @@ function countryOptions(current?: string | null) {
 
 type Profile = {
   email: string;
-  role?: 'owner' | 'staff';
+  role?: 'owner' | 'staff' | 'administrator';
   business_name: string | null;
   iban: string | null;
   sort_code: string | null;
@@ -112,7 +112,7 @@ export default function BusinessSettingsPage() {
   // nothing in the letterhead card below. `/api/merchant/profile` refuses
   // those fields from a staff session anyway; disabling them here is so the
   // form does not invite an edit it will then reject.
-  const isStaff = profile?.role === 'staff';
+  const isStaff = !!profile?.role && profile.role !== 'owner';
 
   /**
    * Yellow means "something still needs doing" - the same rule the bank and

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
+import { liveRole, seesTotals } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
 import { ACCOUNTING_HEADERS, accountingRows, type IssuedRow, type FeeDocRow } from '@/lib/accounting-export';
 import { PLATFORM_FEE_EUR } from '@/app/pay/methods';
@@ -141,6 +142,11 @@ function buildCsv(
 export async function GET(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // The export is every figure in one file - summing it takes a minute - so an
+  // administrator, who must not see the totals, does not get it (2026-12-03).
+  if (!seesTotals(await liveRole(session))) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
 
   const params = req.nextUrl.searchParams;
   const rawType = params.get('type');

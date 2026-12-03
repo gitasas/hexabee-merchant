@@ -8,7 +8,24 @@ const SECRET = new TextEncoder().encode(process.env.MERCHANT_JWT_SECRET);
 
 const COOKIE = 'merchant_session';
 
-export type MerchantRole = 'owner' | 'staff';
+/**
+ * Three roles since 2026-12-03 (Baltijos licėjus):
+ * - 'owner' - everything.
+ * - 'staff' - shown as **bookkeeper** ("buhalterė"). The stored value kept its
+ *   old name so nobody's row had to move; it is what every non-owner was.
+ * - 'administrator' - the daily work, but NO aggregate totals (dashboard and
+ *   invoices), no accounting export and no accounting keys. The director asked
+ *   that the administrator, who chases individual debts, not see the school's
+ *   totals. Per-invoice amounts stay visible: chasing a debt needs them.
+ *
+ * Read with `liveRole` (lib/merchant-role.ts), never from the session alone:
+ * the session lasts a week, and a role changed today must apply today.
+ */
+export type MerchantRole = 'owner' | 'staff' | 'administrator';
+
+export function parseRole(v: unknown): MerchantRole | undefined {
+  return v === 'owner' || v === 'staff' || v === 'administrator' ? v : undefined;
+}
 
 export type MerchantSession = {
   /**
@@ -60,7 +77,7 @@ export async function verifySession(token: string): Promise<MerchantSession | nu
     // A payer token (lib/payer-auth.ts) is signed with the same secret and
     // carries no merchant id; it must never be accepted as a portal session.
     if (payload.kind === 'payer' || typeof payload.id !== 'string') return null;
-    const role = payload.role === 'staff' ? 'staff' : payload.role === 'owner' ? 'owner' : undefined;
+    const role = parseRole(payload.role);
     return {
       id: payload.id,
       email: payload.email as string,

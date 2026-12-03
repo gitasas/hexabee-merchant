@@ -6,6 +6,9 @@ import { useLang, type Dict } from '../../../../i18n';
 
 type Msg = (t: Dict) => string;
 type User = { id: string; email: string; role: string; accepted: boolean };
+// 'staff' is shown as the bookkeeper; see MerchantRole in lib/merchant-auth.ts.
+type Role = 'owner' | 'staff' | 'administrator';
+const asRole = (v: string): Role => (v === 'owner' || v === 'administrator' ? v : 'staff');
 
 /**
  * Who can sign in to this account.
@@ -23,7 +26,7 @@ export default function TeamSettingsPage() {
   const [role, setRole] = useState<string | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
-  const [inviteRole, setInviteRole] = useState<'owner' | 'staff'>('staff');
+  const [inviteRole, setInviteRole] = useState<Role>('staff');
   const [usersBusy, setUsersBusy] = useState(false);
   const [usersMsg, setUsersMsg] = useState<{ ok: boolean; text: Msg } | null>(null);
 
@@ -38,7 +41,7 @@ export default function TeamSettingsPage() {
         setRole(data.role ?? 'owner');
         // Only an owner may read the list, and the route refuses the rest -
         // asking anyway would just log a 403 on every visit.
-        if (data.role !== 'staff') loadUsers();
+        if ((data.role ?? 'owner') === 'owner') loadUsers();
       });
   }, [router]);
 
@@ -96,7 +99,7 @@ export default function TeamSettingsPage() {
     }
   }
 
-  async function changeUserRole(id: string, next: 'owner' | 'staff') {
+  async function changeUserRole(id: string, next: Role) {
     if (usersBusy) return;
     setUsersBusy(true);
     setUsersMsg(null);
@@ -134,7 +137,7 @@ export default function TeamSettingsPage() {
 
   if (role === null) return <p className="hb-skeleton">{t.common.loading}</p>;
 
-  if (role === 'staff') {
+  if (role !== 'owner') {
     return (
       <>
         <div className="hb-page-head">
@@ -167,10 +170,11 @@ export default function TeamSettingsPage() {
                 style={{ maxWidth: 180 }}
                 value={u.role}
                 disabled={usersBusy}
-                onChange={e => changeUserRole(u.id, e.target.value === 'owner' ? 'owner' : 'staff')}
+                onChange={e => changeUserRole(u.id, asRole(e.target.value))}
               >
                 <option value="owner">{t.settings.roleOwner}</option>
                 <option value="staff">{t.settings.roleStaff}</option>
+                <option value="administrator">{t.settings.roleAdministrator}</option>
               </select>
               <button type="button" className="hb-btn sm" onClick={() => removeUser(u.id)} disabled={usersBusy}>
                 {t.settings.usersRemove}
@@ -195,9 +199,10 @@ export default function TeamSettingsPage() {
               className="hb-input"
               style={{ maxWidth: 180 }}
               value={inviteRole}
-              onChange={e => setInviteRole(e.target.value === 'owner' ? 'owner' : 'staff')}
+              onChange={e => setInviteRole(asRole(e.target.value))}
             >
               <option value="staff">{t.settings.roleStaff}</option>
+              <option value="administrator">{t.settings.roleAdministrator}</option>
               <option value="owner">{t.settings.roleOwner}</option>
             </select>
             {/* Yellow: inviting someone is an action with an outcome, not a

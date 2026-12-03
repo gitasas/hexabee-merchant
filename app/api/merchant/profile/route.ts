@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession, isOwner } from '@/lib/merchant-auth';
+import { liveRole } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
 
 type MerchantRow = {
@@ -64,7 +65,7 @@ export async function GET() {
   // Who is signed in, so the portal can hide what it would refuse anyway.
   // Derived from the session, not stored on the row - the merchant has several
   // people now and the row describes the company.
-  const role = isOwner(session) ? 'owner' : 'staff';
+  const role = await liveRole(session);
 
   // Whether this environment lets a merchant skip their own keys and run on
   // HexaBee's sandbox store. On only on staging; a production merchant on our

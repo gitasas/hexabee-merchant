@@ -47,7 +47,7 @@ export default function OptionsSettingsPage() {
       .then(data => {
         if (!data) return;
         if (!isOnboardingComplete(data)) { router.push('/merchant/onboarding'); return; }
-        setIsStaff(data.role === 'staff');
+        setIsStaff(!!data.role && data.role !== 'owner');
         setHasSlug(!!data.slug);
         setFeeMode(data.fee_mode === 'payer' ? 'payer' : 'merchant');
         setRemindersEnabled(data.reminders_enabled === true);

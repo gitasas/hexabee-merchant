@@ -75,7 +75,7 @@ function expiryNote(t: Dict, validUntil: string | null): { text: string; bad: bo
 const isLiveMode = process.env.NEXT_PUBLIC_STRIPE_ENV === 'live';
 
 type Profile = {
-  role?: 'owner' | 'staff';
+  role?: 'owner' | 'staff' | 'administrator';
   business_country?: string | null;
   business_name: string | null;
   slug?: string | null;
@@ -148,7 +148,11 @@ export default function ConnectionsSettingsPage() {
   const [accSent, setAccSent] = useState<boolean | null>(null);
   const [accSentReady, setAccSentReady] = useState(false);
 
-  const isStaff = profile?.role === 'staff';
+  // Anyone but the owner: the Tele2 sender and key below stay owner-only.
+  const isStaff = !!profile?.role && profile.role !== 'owner';
+  // Centas and Rivilė keys: the owner and the bookkeeper, not the
+  // administrator (2026-12-03). The routes refuse her too.
+  const canKeys = profile?.role !== 'administrator';
 
   useEffect(() => {
     fetch('/api/merchant/profile')
@@ -693,6 +697,7 @@ export default function ConnectionsSettingsPage() {
           );
         })()}
 
+        {!canKeys ? <p className="hb-note">{t.settings.keysByBookkeeperNote}</p> : (<>
         <label className="hb-label" htmlFor="centas-token">{t.settings.centasToken}</label>
         <input
           id="centas-token"
@@ -732,6 +737,7 @@ export default function ConnectionsSettingsPage() {
           )}
         </div>
         {centasMsg && <p className={`hb-msg ${centasMsg.ok ? 'ok' : 'err'}`}>{centasMsg.text(t)}</p>}
+        </>)}
       </div>
       )}
 
@@ -775,6 +781,7 @@ export default function ConnectionsSettingsPage() {
           );
         })()}
 
+        {!canKeys ? <p className="hb-note">{t.settings.keysByBookkeeperNote}</p> : (<>
         <label className="hb-label" htmlFor="rivile-key">{t.settings.rivileKey}</label>
         <input
           id="rivile-key"
@@ -815,6 +822,7 @@ export default function ConnectionsSettingsPage() {
           )}
         </div>
         {rivileMsg && <p className={`hb-msg ${rivileMsg.ok ? 'ok' : 'err'}`}>{rivileMsg.text(t)}</p>}
+        </>)}
       </div>
       )}
     </>

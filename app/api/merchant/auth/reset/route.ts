@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { query } from '@/lib/db';
 import { callInternal } from '@/lib/payer-auth';
-import { createSession, sessionCookieOptions } from '@/lib/merchant-auth';
+import { createSession, sessionCookieOptions, parseRole } from '@/lib/merchant-auth';
 
 /**
  * Set a new password from a reset link.
@@ -68,7 +68,7 @@ export async function POST(req: NextRequest) {
     id: merchantId,
     email,
     userId,
-    role: role === 'staff' ? 'staff' : 'owner',
+    role: parseRole(role) ?? 'owner',
   });
   const res = NextResponse.json({ ok: true });
   res.cookies.set(sessionCookieOptions(sessionToken));

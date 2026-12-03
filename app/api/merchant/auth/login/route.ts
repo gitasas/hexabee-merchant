@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import bcrypt from 'bcryptjs';
 import { query, queryOne } from '@/lib/db';
-import { createSession, sessionCookieOptions } from '@/lib/merchant-auth';
+import { createSession, sessionCookieOptions, parseRole } from '@/lib/merchant-auth';
 
 type UserRow = {
   user_id: string;
@@ -74,7 +74,7 @@ export async function POST(req: NextRequest) {
       id: user.merchant_id,
       email: user.email,
       userId: user.user_id,
-      role: user.role === 'staff' ? 'staff' : 'owner',
+      role: parseRole(user.role) ?? 'owner',
     });
 
     const res = NextResponse.json({ success: true });

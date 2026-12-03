@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { query, queryOne } from '@/lib/db';
-import { createSession, sessionCookieOptions } from '@/lib/merchant-auth';
+import { createSession, sessionCookieOptions, parseRole } from '@/lib/merchant-auth';
 
 export const runtime = 'nodejs';
 
@@ -124,7 +124,7 @@ export async function GET(req: NextRequest) {
       id: merchant.id,
       email: merchant.email,
       userId: merchant.user_id,
-      role: merchant.role === 'staff' ? 'staff' : 'owner',
+      role: parseRole(merchant.role) ?? 'owner',
     });
     const res = NextResponse.redirect(`${appUrl}/merchant/dashboard`);
     res.cookies.set(sessionCookieOptions(token));

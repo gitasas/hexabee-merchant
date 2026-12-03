@@ -153,6 +153,10 @@ export default function MerchantInvoicesPage() {
   // so it cannot disagree with them - this one is the exception, and it exists
   // precisely so the page can admit when it is not showing everything.
   const [paidSummary, setPaidSummary] = useState<{ currency: string; count: number; total: number }[]>([]);
+  // False for an administrator (2026-12-03): every row keeps its own amount,
+  // because chasing a debt needs it, but nothing on this page adds them up
+  // for her, and the accounting export is not offered.
+  const [totalsVisible, setTotalsVisible] = useState(true);
   const [paidPageSize, setPaidPageSize] = useState(0);
   // Which "nothing to do" groups the merchant has opened. Collapsed by default
   // and remembered only for the visit: the point is that a settled invoice
@@ -492,6 +496,7 @@ export default function MerchantInvoicesPage() {
         setUsesInvoicePurpose(data.usesInvoicePurpose === true);
         setPaidSummary(Array.isArray(data.paidSummary) ? data.paidSummary : []);
         setPaidPageSize(Number(data.paidPageSize) || 0);
+        setTotalsVisible(data.totalsVisible !== false);
       })
       .catch(() => setInvoices([]))
       .finally(() => setLoading(false));
@@ -1023,9 +1028,9 @@ export default function MerchantInvoicesPage() {
               should not sit second and quieter than the rare one. */}
           <a className="hb-btn primary" href="/merchant/invoices/new">{t.invoices.issueOne}</a>
           <a className="hb-btn primary" href="/merchant/invoices/issue">{t.invoices.issueFromSheet}</a>
-          {accHasApi
+          {totalsVisible && (accHasApi
             ? <a className="hb-btn" href="/api/merchant/export?type=invoices">{t.invoices.exportCsv}</a>
-            : <button type="button" className="hb-btn" onClick={() => setShowExport(v => (v === 'accounting' ? null : 'accounting'))}>{t.invoices.exportAccounting}</button>}
+            : <button type="button" className="hb-btn" onClick={() => setShowExport(v => (v === 'accounting' ? null : 'accounting'))}>{t.invoices.exportAccounting}</button>)}
           {/* ⚠️ The documents themselves, because Centas cannot take them:
               /documents/create carries the figures and no PDF field at all.
               Opens a card asking which period and which documents - invoices,
@@ -1042,7 +1047,7 @@ export default function MerchantInvoicesPage() {
       {showExport && <ExportDocuments key={showExport} kind={showExport} onClose={() => setShowExport(null)} />}
 
       {/* What is still owed, per currency - the reason to open this page */}
-      {outstanding.length > 0 && (
+      {totalsVisible && outstanding.length > 0 && (
         <div className={outstanding.length <= 2 ? 'hb-hero' : 'hb-stats'}>
           {outstanding.map((o, i) => (
             <div key={o.currency} className={`hb-stat${i === 0 ? ' accent' : ''}`}>
@@ -1055,6 +1060,18 @@ export default function MerchantInvoicesPage() {
               )}
             </div>
           ))}
+        </div>
+      )}
+      {/* The administrator keeps the count - how many to chase - without
+          the sum. */}
+      {!totalsVisible && invoices.length > 0 && (
+        <div className="hb-hero">
+          <div className="hb-stat accent">
+            <p className="hb-stat-value">{unpaidCount}</p>
+            <p className="hb-stat-note">
+              {unpaidCount > 0 ? t.invoices.unpaidNote(unpaidCount) : t.invoices.nothingUnpaid}
+            </p>
+          </div>
         </div>
       )}
 
@@ -1414,7 +1431,7 @@ export default function MerchantInvoicesPage() {
                     const count = groupCount(g);
                     const collapsible = DONE.includes(g);
                     const open = searching || (openGroups[g] ?? !collapsible);
-                    const paidTotals = g === 'paid'
+                    const paidTotals = g === 'paid' && totalsVisible
                       ? paidSummary.map(p => formatAmount(String(p.total), p.currency)).join(' · ')
                       : '';
                     return (

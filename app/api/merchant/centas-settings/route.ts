@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
+import { liveRole, managesAccountingKeys } from '@/lib/merchant-role';
 
 // The merchant's Centas accounting key: read-only access to their own books,
 // so an invoice paid by a plain bank transfer stops being chased.
@@ -57,6 +58,11 @@ export async function GET() {
 export async function PUT(req: NextRequest) {
   const session = await getSession();
   if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  // The owner and the bookkeeper hold this key; the administrator does not
+  // (2026-12-03). Everything below about staff means the bookkeeper.
+  if (!managesAccountingKeys(await liveRole(session))) {
+    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+  }
 
   // ⚠️ **Staff may set this, unlike the bank details - and that is the safer
   // choice, not a relaxation (2026-10-26).**

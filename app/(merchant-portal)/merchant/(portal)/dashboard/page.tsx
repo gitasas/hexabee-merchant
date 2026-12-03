@@ -115,6 +115,9 @@ export default function MerchantDashboardPage() {
   const [slug, setSlug] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
+  // False for an administrator (2026-12-03): she sees each payment and each
+  // unpaid invoice, never what they add up to. The export goes with it.
+  const [totals, setTotals] = useState(true);
 
   useEffect(() => {
     fetch('/api/merchant/profile')
@@ -125,6 +128,7 @@ export default function MerchantDashboardPage() {
           return;
         }
         setSlug(data.slug ?? null);
+        setTotals(data.role !== 'administrator');
         if (data.business_currency) setCurrency(data.business_currency);
 
         fetch('/api/merchant/payments')
@@ -261,12 +265,12 @@ export default function MerchantDashboardPage() {
       <div className="hb-hero">
         <div className="hb-stat accent">
           <p className="hb-stat-label">{t.dashboard.collected}</p>
-          {renderAmounts(collected)}
+          {totals ? renderAmounts(collected) : <p className="hb-stat-value">{paidPayments.length}</p>}
           <p className="hb-stat-note">{t.dashboard.paidPaymentsNote(paidPayments.length)}</p>
         </div>
         <div className="hb-stat">
           <p className="hb-stat-label">{t.dashboard.outstanding}</p>
-          {renderAmounts(outstanding)}
+          {totals ? renderAmounts(outstanding) : <p className="hb-stat-value">{unpaidInvoices.length}</p>}
           <p className="hb-stat-note">
             {unpaidInvoices.length > 0
               ? t.dashboard.unpaidInvoicesNote(unpaidInvoices.length)
@@ -313,10 +317,12 @@ export default function MerchantDashboardPage() {
             {payments.length > 0 ? Math.round(paidPayments.length / payments.length * 100) : 0}%
           </p>
         </div>
+        {totals && (
         <div className="hb-stat">
           <p className="hb-stat-label">{t.dashboard.hexabeeFee}</p>
           {renderAmounts(feeByCurrency)}
         </div>
+        )}
       </div>
 
       <div className="hb-card">
@@ -333,6 +339,7 @@ export default function MerchantDashboardPage() {
         {paymentLink && <p className="hb-note hb-mono">{paymentLink}</p>}
       </div>
 
+      {totals && (
       <div className="hb-card">
         <h2 className="hb-card-title">
           {t.dashboard.revenue} - {new Date().toLocaleDateString(t.locale, { month: 'long', year: 'numeric' })}
@@ -344,6 +351,7 @@ export default function MerchantDashboardPage() {
         </p>
         <RevenueChart data={monthChartData} currency={currency} emptyText={t.dashboard.noRevenueChart} />
       </div>
+      )}
 
       {providerRows.length > 0 && (
         <div className="hb-card">
@@ -362,7 +370,7 @@ export default function MerchantDashboardPage() {
         </div>
       )}
 
-      <ExportCard />
+      {totals ? <ExportCard /> : <p className="hb-note">{t.settings.noTotalsNote}</p>}
 
       <div className="hb-card">
         <h2 className="hb-card-title">{t.dashboard.recentPayments}</h2>
