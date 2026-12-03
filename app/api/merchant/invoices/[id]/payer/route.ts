@@ -24,15 +24,24 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
   let emailCc: string | undefined;
   // The payer's phone, for merchants whose customers have no email at all.
   let phone: string | undefined;
+  // Correcting this row's address rather than naming a second person - see
+  // `correct` in the Python handler.
+  let correct = false;
   try {
     const body = await req.json();
     email = String(body?.email ?? '').trim();
+    correct = body?.correct === true;
     if (body?.emailCc !== undefined) emailCc = String(body.emailCc ?? '').trim();
     if (body?.phone !== undefined) phone = String(body.phone ?? '').replace(/[^\d+]/g, '');
   } catch {
     return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
   }
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+  // An empty address leaves the stored one alone, so a phone can be saved for a
+  // payer who has no email at all (SB „Žaluma", 2026-12-03).
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
+    return NextResponse.json({ error: 'invalid_email' }, { status: 400 });
+  }
+  if (!email && phone === undefined && emailCc === undefined) {
     return NextResponse.json({ error: 'invalid_email' }, { status: 400 });
   }
   if (emailCc && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(emailCc)) {
@@ -65,6 +74,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         body: JSON.stringify({
           merchant_id: session.id,
           email,
+          ...(correct ? { correct: true } : {}),
           ...(emailCc === undefined ? {} : { email_cc: emailCc }),
           ...(phone === undefined ? {} : { phone }),
         }),

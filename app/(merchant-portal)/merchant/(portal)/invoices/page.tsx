@@ -203,6 +203,8 @@ export default function MerchantInvoicesPage() {
   const [phoneVal, setPhoneVal] = useState<Record<string, string>>({});
   const [phoneSaving, setPhoneSaving] = useState<string | null>(null);
   const [assignEmail, setAssignEmail] = useState<Record<string, string>>({});
+  // An address already on the row, opened for correction.
+  const [emailOpen, setEmailOpen] = useState<Record<string, boolean>>({});
   const [assignMsg, setAssignMsg] = useState<Record<string, { ok: boolean; text: Msg }>>({});
   const [resumingId, setResumingId] = useState<string | null>(null);
   // Batch upload. One file per request, so a slow or unreadable PDF costs that
@@ -536,9 +538,13 @@ export default function MerchantInvoicesPage() {
   // Same endpoint and the same trick as the second address: resend the SAME
   // primary email, because a different one there means two people share a
   // name, and a phone number says nothing about that either way.
+  // No address is needed (2026-12-03): SB „Žaluma" reach hundreds of plot
+  // owners by SMS alone, and this used to be offered only once an email was on
+  // the row - so never to the people it was built for. An empty `email` tells
+  // the route to leave the address alone.
   async function handleAssignPhone(id: string) {
     const inv = invoices.find(i => i.id === id);
-    if (!inv?.payer_email || phoneSaving) return;
+    if (!inv || phoneSaving) return;
     const phone = (phoneVal[id] ?? '').trim();
     setPhoneSaving(id);
     setAssignMsg(m => { const next = { ...m }; delete next[id]; return next; });
@@ -546,7 +552,7 @@ export default function MerchantInvoicesPage() {
       const res = await fetch(`/api/merchant/invoices/${id}/payer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: inv.payer_email, phone }),
+        body: JSON.stringify({ email: inv.payer_email ?? '', phone }),
       });
       if (res.ok) {
         setInvoices(list => list.map(i => (i.id === id ? { ...i, payer_phone: phone || null } : i)));
@@ -603,16 +609,32 @@ export default function MerchantInvoicesPage() {
   async function handleAssignPayer(id: string) {
     const email = (assignEmail[id] ?? '').trim();
     if (!email || assigningId) return;
+    // An address already on the row is being corrected, not a second person
+    // named - the backend replaces the remembered address instead of marking
+    // the name ambiguous.
+    const correcting = !!invoices.find(i => i.id === id)?.payer_email;
     setAssigningId(id);
     setAssignMsg(m => { const next = { ...m }; delete next[id]; return next; });
     try {
       const res = await fetch(`/api/merchant/invoices/${id}/payer`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email }),
+        body: JSON.stringify(correcting ? { email, correct: true } : { email }),
       });
       const data = await res.json().catch(() => ({}));
-      if (res.ok) {
+      if (res.ok && correcting) {
+        // A correction may also have fixed this payer's other open invoices,
+        // so re-read the rows rather than guess which.
+        setEmailOpen(m => ({ ...m, [id]: false }));
+        setAssignEmail(m => { const next = { ...m }; delete next[id]; return next; });
+        loadInvoices(true);
+        loadPreview();
+        if (data.ambiguous) {
+          setAssignMsg(m => ({ ...m, [id]: { ok: false, text: (tt: Dict) => tt.invoices.payerAmbiguous } }));
+        } else if (data.backfilled > 0) {
+          setAssignMsg(m => ({ ...m, [id]: { ok: true, text: (tt: Dict) => tt.invoices.payerAlsoFilled(data.backfilled) } }));
+        }
+      } else if (res.ok) {
         const name = data.payer_name as string | null;
         const key = (s: string | null) => (s ?? '').trim().toLowerCase();
         setInvoices(list => list.map(inv => {
@@ -1448,104 +1470,31 @@ export default function MerchantInvoicesPage() {
                             the name is what the invoice itself prints. Rows
                             that arrived by BCC have an address and no name, so
                             they still show the address on its own. */}
-                        {inv.payer_name ? (
-                          <div>
-                            <span>{inv.payer_name}</span>
-                            {inv.payer_email ? (
-                              <>
-                                <p className="hb-note">{inv.payer_email}</p>
-                                {/* The other parent. Separated parents who both
-                                    want the invoice is the case this exists for
-                                    (Baltijos licėjus, 2026-10-14). It is a
-                                    second field rather than a second row,
-                                    because a different address typed into the
-                                    first box is how we learn two people share a
-                                    name - the opposite statement. */}
-                                {inv.payer_email_cc && !ccOpen[inv.id] && (
-                                  <p className="hb-note">{inv.payer_email_cc}</p>
-                                )}
-                                {/* Asked for on 2026-10-15: several hundred
-                                    plot owners have no email at all, and the
-                                    association reaches them by SMS. The number
-                                    is read off the invoice where it prints one
-                                    and typed here where it does not. */}
-                                {inv.payer_phone && !phoneOpen[inv.id] && (
-                                  <p className="hb-note">{inv.payer_phone}</p>
-                                )}
-                                {phoneOpen[inv.id] ? (
-                                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                                    <input
-                                      type="tel"
-                                      className="hb-input sm"
-                                      placeholder={t.invoices.phonePlaceholder}
-                                      value={phoneVal[inv.id] ?? ''}
-                                      onChange={e => setPhoneVal(m => ({ ...m, [inv.id]: e.target.value }))}
-                                      onKeyDown={e => { if (e.key === 'Enter') handleAssignPhone(inv.id); }}
-                                      style={{ minWidth: 0, flex: 1 }}
-                                      autoFocus
-                                    />
-                                    <button
-                                      type="button"
-                                      className="hb-btn sm"
-                                      onClick={() => handleAssignPhone(inv.id)}
-                                      disabled={phoneSaving !== null}
-                                    >
-                                      {phoneSaving === inv.id ? t.invoices.payerSaving : t.invoices.payerSave}
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="hb-note"
-                                    onClick={() => {
-                                      setPhoneVal(m => ({ ...m, [inv.id]: inv.payer_phone ?? '' }));
-                                      setPhoneOpen(m => ({ ...m, [inv.id]: true }));
-                                    }}
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', display: 'block' }}
-                                  >
-                                    {inv.payer_phone ? t.invoices.phoneEdit : t.invoices.phoneAdd}
-                                  </button>
-                                )}
-                                {ccOpen[inv.id] ? (
-                                  <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
-                                    <input
-                                      type="email"
-                                      className="hb-input sm"
-                                      placeholder={t.invoices.ccPlaceholder}
-                                      value={ccEmail[inv.id] ?? ''}
-                                      onChange={e => setCcEmail(m => ({ ...m, [inv.id]: e.target.value }))}
-                                      onKeyDown={e => { if (e.key === 'Enter') handleAssignCc(inv.id); }}
-                                      style={{ minWidth: 0, flex: 1 }}
-                                      autoFocus
-                                    />
-                                    <button
-                                      type="button"
-                                      className="hb-btn sm"
-                                      onClick={() => handleAssignCc(inv.id)}
-                                      disabled={ccSaving !== null}
-                                    >
-                                      {ccSaving === inv.id ? t.invoices.payerSaving : t.invoices.payerSave}
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    className="hb-note"
-                                    onClick={() => {
-                                      setCcEmail(m => ({ ...m, [inv.id]: inv.payer_email_cc ?? '' }));
-                                      setCcOpen(m => ({ ...m, [inv.id]: true }));
-                                    }}
-                                    style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline' }}
-                                  >
-                                    {inv.payer_email_cc ? t.invoices.ccEdit : t.invoices.ccAdd}
-                                  </button>
-                                )}
-                              </>
-                            ) : (
+                        <div>
+                          {inv.payer_name && <span>{inv.payer_name}</span>}
+                          {/* The address. Correctable once set (2026-12-03):
+                              SB „Žaluma" found a wrong address could only be
+                              lived with. Correcting is NOT naming a second
+                              person - `correct` tells the backend so. */}
+                          {inv.payer_email && !emailOpen[inv.id] ? (
+                            <>
+                              <p className="hb-note">{inv.payer_email}</p>
+                              <button
+                                type="button"
+                                className="hb-note"
+                                onClick={() => {
+                                  setAssignEmail(m => ({ ...m, [inv.id]: inv.payer_email ?? '' }));
+                                  setEmailOpen(m => ({ ...m, [inv.id]: true }));
+                                }}
+                                style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', display: 'block' }}
+                              >
+                                {t.invoices.emailEdit}
+                              </button>
+                            </>
+                          ) : (
                             // Known who, not known where. Asking here - beside the
                             // name the invoice itself prints - is the only moment
                             // the merchant has the answer in front of them.
-                            <>
                             <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
                               <input
                                 type="email"
@@ -1555,6 +1504,7 @@ export default function MerchantInvoicesPage() {
                                 onChange={e => setAssignEmail(m => ({ ...m, [inv.id]: e.target.value }))}
                                 onKeyDown={e => { if (e.key === 'Enter') handleAssignPayer(inv.id); }}
                                 style={{ minWidth: 0, flex: 1 }}
+                                autoFocus={!!emailOpen[inv.id]}
                               />
                               <button
                                 type="button"
@@ -1564,19 +1514,117 @@ export default function MerchantInvoicesPage() {
                               >
                                 {assigningId === inv.id ? t.invoices.payerSaving : t.invoices.payerSave}
                               </button>
+                              {emailOpen[inv.id] && (
+                                <button
+                                  type="button"
+                                  className="hb-btn sm"
+                                  onClick={() => setEmailOpen(m => ({ ...m, [inv.id]: false }))}
+                                >
+                                  {t.common.cancel}
+                                </button>
+                              )}
                             </div>
-                            {/* The explanation lives in the banner above the
-                                table, not here: with sixty invoices this line
-                                would repeat sixty times and stop being read. */}
-                            {assignMsg[inv.id] && (
-                              <p className="hb-note" style={{ color: assignMsg[inv.id].ok ? '#15803d' : '#b45309' }}>
-                                {assignMsg[inv.id].text(t)}
-                              </p>
-                            )}
+                          )}
+                          {/* The other parent. Separated parents who both
+                              want the invoice is the case this exists for
+                              (Baltijos licėjus, 2026-10-14). It is a second
+                              field rather than a second row, because a
+                              different address typed into the first box is
+                              how we learn two people share a name - the
+                              opposite statement. It needs a first address to
+                              stand beside, so it waits for one. */}
+                          {inv.payer_email && (
+                            <>
+                              {inv.payer_email_cc && !ccOpen[inv.id] && (
+                                <p className="hb-note">{inv.payer_email_cc}</p>
+                              )}
+                              {ccOpen[inv.id] ? (
+                                <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                                  <input
+                                    type="email"
+                                    className="hb-input sm"
+                                    placeholder={t.invoices.ccPlaceholder}
+                                    value={ccEmail[inv.id] ?? ''}
+                                    onChange={e => setCcEmail(m => ({ ...m, [inv.id]: e.target.value }))}
+                                    onKeyDown={e => { if (e.key === 'Enter') handleAssignCc(inv.id); }}
+                                    style={{ minWidth: 0, flex: 1 }}
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    className="hb-btn sm"
+                                    onClick={() => handleAssignCc(inv.id)}
+                                    disabled={ccSaving !== null}
+                                  >
+                                    {ccSaving === inv.id ? t.invoices.payerSaving : t.invoices.payerSave}
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="hb-note"
+                                  onClick={() => {
+                                    setCcEmail(m => ({ ...m, [inv.id]: inv.payer_email_cc ?? '' }));
+                                    setCcOpen(m => ({ ...m, [inv.id]: true }));
+                                  }}
+                                  style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', display: 'block' }}
+                                >
+                                  {inv.payer_email_cc ? t.invoices.ccEdit : t.invoices.ccAdd}
+                                </button>
+                              )}
                             </>
-                            )}
-                          </div>
-                        ) : (inv.payer_email || '-')}
+                          )}
+                          {/* The phone, with or without an address (2026-12-03).
+                              Several hundred plot owners have no email at all
+                              and are reached by SMS; until this date the field
+                              appeared only once an email had been typed, so
+                              never for them. */}
+                          {inv.payer_phone && !phoneOpen[inv.id] && (
+                            <p className="hb-note">{inv.payer_phone}</p>
+                          )}
+                          {phoneOpen[inv.id] ? (
+                            <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+                              <input
+                                type="tel"
+                                className="hb-input sm"
+                                placeholder={t.invoices.phonePlaceholder}
+                                value={phoneVal[inv.id] ?? ''}
+                                onChange={e => setPhoneVal(m => ({ ...m, [inv.id]: e.target.value }))}
+                                onKeyDown={e => { if (e.key === 'Enter') handleAssignPhone(inv.id); }}
+                                style={{ minWidth: 0, flex: 1 }}
+                                autoFocus
+                              />
+                              <button
+                                type="button"
+                                className="hb-btn sm"
+                                onClick={() => handleAssignPhone(inv.id)}
+                                disabled={phoneSaving !== null}
+                              >
+                                {phoneSaving === inv.id ? t.invoices.payerSaving : t.invoices.payerSave}
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="hb-note"
+                              onClick={() => {
+                                setPhoneVal(m => ({ ...m, [inv.id]: inv.payer_phone ?? '' }));
+                                setPhoneOpen(m => ({ ...m, [inv.id]: true }));
+                              }}
+                              style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', textDecoration: 'underline', display: 'block' }}
+                            >
+                              {inv.payer_phone ? t.invoices.phoneEdit : t.invoices.phoneAdd}
+                            </button>
+                          )}
+                          {/* Shown whichever field it came from: a refused phone
+                              used to report here only on rows with no address,
+                              so on every other row it failed in silence. */}
+                          {assignMsg[inv.id] && (
+                            <p className="hb-note" style={{ color: assignMsg[inv.id].ok ? '#15803d' : '#b45309' }}>
+                              {assignMsg[inv.id].text(t)}
+                            </p>
+                          )}
+                        </div>
                       </td>
                       <td data-label={t.invoices.thInvoiceNo} className="hb-mono">
                         {inv.invoice_number || '-'}
