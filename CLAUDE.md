@@ -609,6 +609,10 @@ keeps only reply-to and the two PDF options. A school sends monthly and
 extra-services invoices with different words, and editing Settings before each
 batch was the complaint.
 
+- ⚠️ **The editor must be reachable when nothing is waiting (2026-12-04).** The
+  send card renders only while invoices are waiting, so between batches nobody
+  could write or save a letter; a separate "Covering letter" card now carries
+  the same `LetterEditor` whenever the send card is absent.
 - What goes out is still `invoice_email_subject/body`. The editor writes it by
   itself after typing stops, and the send button waits (`onDirty`) until that
   lands - otherwise a batch could leave with the old wording on screen.
