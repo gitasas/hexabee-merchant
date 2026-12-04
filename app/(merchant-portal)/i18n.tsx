@@ -201,6 +201,8 @@ const en = {
     payerInvalidEmail: 'That does not look like an email address.',
     payerFailed: 'Could not save the address. Try again.',
     sendTitle: 'Sending invoices from HexaBee',
+    letterCardTitle: 'Covering letter',
+    letterNothingWaiting: 'No invoices are waiting to be sent. You can still write the letter and save it as a template - it will be used for the next batch.',
     sendReady: (n: number) => `${n} invoice${n === 1 ? '' : 's'} ready to send.`,
     sendBlocked: (n: number) => `${n} would not go.`,
     sendAlready: (n: number) => `${n} already sent.`,
@@ -1352,6 +1354,8 @@ const lt: Dict = {
     payerInvalidEmail: 'Tai nepanašu į el. pašto adresą.',
     payerFailed: 'Nepavyko išsaugoti adreso. Bandykite dar kartą.',
     sendTitle: 'Sąskaitų siuntimas iš HexaBee',
+    letterCardTitle: 'Laiškas',
+    letterNothingWaiting: 'Šiuo metu siųsti laukiančių sąskaitų nėra. Laišką vis tiek galite parašyti ir išsaugoti kaip šabloną - jis bus naudojamas kitam siuntimui.',
     sendReady: (n: number) =>
       `${n} ${ltPlural(n, ['sąskaita', 'sąskaitos', 'sąskaitų'])} paruošta siųsti.`,
     sendBlocked: (n: number) =>

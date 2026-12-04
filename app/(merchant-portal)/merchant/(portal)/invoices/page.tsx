@@ -1151,6 +1151,19 @@ export default function MerchantInvoicesPage() {
         </div>
       )}
 
+      {/* The letter and its saved templates when nothing is waiting to go
+          (2026-12-04). The editor lived only inside the send card below, which
+          renders only while invoices are waiting - so once a month had gone
+          out, Baltijos licėjus' administrator could not see, write or save a
+          letter at all until the next batch arrived. */}
+      {!(preview && (preview.ready.length > 0 || preview.blocked.length > 0)) && (
+        <div className="hb-card">
+          <h2 className="hb-card-title">{t.invoices.letterCardTitle}</h2>
+          <p className="hb-card-sub">{t.invoices.letterNothingWaiting}</p>
+          <LetterEditor onSaved={loadPreview} onDirty={onLetterDirty} />
+        </div>
+      )}
+
       {/* What would go out if the button were pressed. The list comes first and
           the button last, because sixty emails cannot be recalled and from the
           moment HexaBee sends them the mistake is ours, not the merchant's. */}
