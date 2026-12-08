@@ -6,6 +6,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLang } from '../../../i18n';
 import { isOnboardingComplete } from '@/lib/onboarding';
+import EstoCard from './EstoCard';
 
 type Method = {
   id: string;
@@ -262,6 +263,10 @@ export default function PaymentMethodsPage() {
           </div>
         );
       })}
+
+      {/* Offered beside either rail: ESTO pays the merchant directly and
+          decides the schedule with the payer itself. */}
+      <EstoCard enabled={enabled.has('esto')} onToggle={() => toggle('esto', true)} />
     </>
   );
 }

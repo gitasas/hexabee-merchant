@@ -35,9 +35,25 @@ export async function PUT(req: NextRequest) {
     return NextResponse.json({ error: 'enabled_methods must be an array' }, { status: 400 });
   }
 
+  // ESTO instalments may be on only once the merchant's own ESTO keys are
+  // stored and proven - otherwise the pay page would offer a button whose
+  // every press fails, in front of a payer who did nothing wrong.
+  let methods = enabled_methods;
+  if (methods.includes('esto')) {
+    const esto = await queryOne<{ ok: boolean }>(
+      `SELECT (esto_shop_id IS NOT NULL AND esto_secret_key IS NOT NULL) AS ok
+         FROM merchants WHERE id = $1`,
+      [session.id]
+    ).catch(() => null);
+    if (!esto?.ok) {
+      return NextResponse.json({ error: 'esto_not_connected' }, { status: 409 });
+    }
+  }
+  methods = Array.from(new Set(methods));
+
   await query(
     'UPDATE merchants SET enabled_methods = $1 WHERE id = $2',
-    [JSON.stringify(enabled_methods), session.id]
+    [JSON.stringify(methods), session.id]
   );
 
   return NextResponse.json({ success: true });
