@@ -6,7 +6,7 @@ import { CHECKOUT_URL } from '@/lib/checkout-url';
 import ExportCard from '../../../ExportCard';
 import { useLang } from '../../../i18n';
 import { isOnboardingComplete } from '@/lib/onboarding';
-import { PLATFORM_FEE_EUR } from '@/app/pay/methods';
+import { PLATFORM_FEE_EUR, ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
 
 type Payment = {
   id: string;
@@ -191,6 +191,11 @@ export default function MerchantDashboardPage() {
     // paid invoice, and the total here is what their monthly invoice will say.
     if (method === 'montonio_bank' || method === 'montonio_card') {
       acc[cur] = (acc[cur] ?? 0) + PLATFORM_FEE_EUR;
+      return acc;
+    }
+    // ESTO: 0,49 EUR, covered by the merchant and invoiced monthly by HexaBee.
+    if (method === 'esto') {
+      acc[cur] = (acc[cur] ?? 0) + ESTO_MERCHANT_FEE_EUR;
       return acc;
     }
     const amountMinor = Math.round(Number(p.amount) * 100);

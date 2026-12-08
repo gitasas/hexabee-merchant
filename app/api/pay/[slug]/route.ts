@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
+import { estoSchedulesFor } from '@/lib/esto';
 
 type MerchantRow = {
   id: string;
@@ -16,6 +17,8 @@ type MerchantRow = {
   stripe_account_id: string | null;
   montonio_configured: boolean;
   use_invoice_payment_purpose: boolean | null;
+  esto_configured?: boolean;
+  esto_methods?: unknown;
 };
 
 export async function GET(
@@ -32,6 +35,24 @@ export async function GET(
      FROM merchants WHERE slug = $1 AND is_active = true`,
     [slug.toLowerCase()]
   );
+
+  // ESTO, read separately so a database without the columns yet (a split
+  // deploy) costs only this method, never the pay page.
+  let estoAvailable = false;
+  if (merchant) {
+    try {
+      const e = await queryOne<{ ok: boolean; esto_methods: unknown }>(
+        `SELECT (esto_shop_id IS NOT NULL AND esto_secret_key IS NOT NULL) AS ok, esto_methods
+           FROM merchants WHERE id = $1`,
+        [merchant.id]
+      );
+      estoAvailable =
+        !!e?.ok &&
+        Array.isArray(merchant.enabled_methods) &&
+        merchant.enabled_methods.includes('esto') &&
+        estoSchedulesFor(e.esto_methods).length > 0;
+    } catch { /* columns not migrated yet */ }
+  }
 
   if (!merchant) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
@@ -59,7 +80,12 @@ export async function GET(
     sort_code: merchant.sort_code ?? null,
     account_number: merchant.account_number ?? null,
     slug: merchant.slug,
-    enabled_methods: merchant.enabled_methods,
+    // 'esto' only when it can really be paid: keys stored, switched on, and a
+    // schedule we offer (ESTO 3 or Pay Later). /api/payment/esto applies the
+    // same three conditions.
+    enabled_methods: Array.isArray(merchant.enabled_methods)
+      ? merchant.enabled_methods.filter(m => m !== 'esto' || estoAvailable)
+      : merchant.enabled_methods,
     currency: merchant.business_currency ?? (merchant.sort_code ? 'GBP' : 'EUR'),
     fee_mode: merchant.fee_mode === 'payer' ? 'payer' : 'merchant',
     // Counter payments only: above this the merchant absorbs the fee. The till

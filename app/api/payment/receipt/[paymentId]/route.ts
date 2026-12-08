@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
+import { refreshEstoPayment } from '@/lib/esto';
 
 /**
  * Receipt data for a payment that did not go through Stripe.
@@ -35,6 +36,11 @@ export async function GET(
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(paymentId)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  // An ESTO payer is back before ESTO's asynchronous callback, more often than
+  // not. Ask ESTO itself rather than letting the page run out of polls and
+  // call a signed contract "not paid". Does nothing for any other provider.
+  await refreshEstoPayment(paymentId).catch(() => undefined);
 
   try {
     const row = await queryOne<Row>(

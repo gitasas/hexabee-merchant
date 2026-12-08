@@ -20,7 +20,7 @@ export type PayMethod = {
   icon: string;
   description: string;
   fee: string;
-  type: 'stripe' | 'stripe_bank' | 'bank_soon' | 'montonio';
+  type: 'stripe' | 'stripe_bank' | 'bank_soon' | 'montonio' | 'esto';
 };
 
 // ── The Baltic rail ──────────────────────────────────────────────────────────
@@ -201,6 +201,31 @@ export function visibleMethods(
   return all.filter(m =>
     on.some(e => e === m.id || (m.id === 'card' && (e === 'cards' || e === 'cartes_bancaires')))
   );
+}
+
+// ── ESTO - "Mokėti dalimis arba vėliau" ─────────────────────────────────────
+
+/**
+ * Offered beside either rail, on invoice and payment-link screens only (not
+ * the till: a contract signed at a counter in ten minutes is not a sale this
+ * was built for). `enabled_methods` from /api/pay/[slug] carries 'esto' only
+ * when it can really be paid, so this asks nothing else.
+ *
+ * ⚠️ No fee badge and no gross-up, ever: the payer is charged the invoice
+ * amount. The merchant covers the 0,49 EUR on this method, and it may not
+ * travel inside the credit.
+ */
+/** What HexaBee invoices the merchant per paid ESTO payment (Gytis, 2026-12-08). */
+export const ESTO_MERCHANT_FEE_EUR = 0.49;
+
+export const ESTO_METHOD: PayMethod = {
+  id: 'esto', name: 'Pay in instalments or later', icon: '🗓️',
+  description: 'With ESTO: over 3 months or within 30 days, no extra fees', fee: '', type: 'esto',
+};
+
+export function withEsto(methods: PayMethod[], currency: string, enabled: string[] | null | undefined): PayMethod[] {
+  if (currency.toUpperCase() !== 'EUR' || !(enabled ?? []).includes('esto')) return methods;
+  return [...methods, ESTO_METHOD];
 }
 
 // ── Fee gross-up (payer covers the HexaBee fee) ───────────────────────────────

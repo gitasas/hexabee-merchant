@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
 import { liveRole } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
+import { estoSchedulesFor } from '@/lib/esto';
 
 /**
  * ESTO instalments ("Mokėti dalimis") - onboarding half. See the parent repo's
@@ -87,6 +88,9 @@ export async function GET() {
     configured,
     shopId: row.esto_shop_id,
     methods: Array.isArray(row.esto_methods) ? row.esto_methods : [],
+    // Whether checkout can show the method at all: only ESTO 3 and Pay Later
+    // are offered, so a merchant with neither enabled at ESTO sees why.
+    offerable: estoSchedulesFor(row.esto_methods).length > 0,
     missing: missingForRequest(row),
   });
 }

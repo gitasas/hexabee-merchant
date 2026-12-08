@@ -3,7 +3,7 @@ import { getSession } from '@/lib/merchant-auth';
 import { liveRole, seesTotals } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
 import { ACCOUNTING_HEADERS, accountingRows, type IssuedRow, type FeeDocRow } from '@/lib/accounting-export';
-import { PLATFORM_FEE_EUR } from '@/app/pay/methods';
+import { PLATFORM_FEE_EUR, ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
 import { paidSourceKey, type PaidSource } from '@/lib/paid-source';
 
 /**
@@ -83,6 +83,7 @@ const METHOD_LABELS: Record<string, string> = {
   pay_by_bank: 'Pay By Bank', ideal: 'iDEAL', bancontact: 'Bancontact',
   blik: 'BLIK', przelewy24: 'Przelewy24', eps: 'EPS', bank: 'Bank',
   montonio_bank: 'Bank payment (Montonio)', montonio_card: 'Card (Montonio)',
+  esto: 'Instalments or later (ESTO)',
 };
 
 // The Montonio rail does not use calculateHexabeeFee at all: the merchant pays
@@ -102,6 +103,9 @@ const MONTONIO_METHODS = new Set(['montonio_bank', 'montonio_card']);
  */
 function hexabeeFee(amount: number, currency: string, method: string): number {
   if (MONTONIO_METHODS.has(method)) return PLATFORM_FEE_EUR;
+  // ESTO: the merchant covers the 0,49 EUR on this method and HexaBee invoices
+  // it monthly. The payer was charged nothing on top, so Gross is the invoice.
+  if (method === 'esto') return ESTO_MERCHANT_FEE_EUR;
   const amountMinor = Math.round(amount * 100);
   let feeMinor: number;
   if (method === 'ideal' || method === 'bank_transfer' || method === 'pay_by_bank') {
@@ -294,7 +298,8 @@ export async function GET(req: NextRequest) {
         // the Montonio rail (stored with the payment); on Stripe a grossed-up
         // amount is not recorded separately, so the columns stay blank rather
         // than guess.
-        const payerFee = isMontonio && r.payer_fee != null ? Number(r.payer_fee) : null;
+        const isEsto = method === 'esto';
+        const payerFee = (isMontonio || isEsto) && r.payer_fee != null ? Number(r.payer_fee) : null;
         return [
           created.toISOString().slice(0, 10),
           created.toISOString().slice(11, 16),
@@ -306,7 +311,7 @@ export async function GET(req: NextRequest) {
           payerFee != null ? decimal(payerFee) : '',
           decimal(gross),
           decimal(fee),
-          isMontonio ? 'invoiced monthly' : 'deducted',
+          isMontonio || isEsto ? 'invoiced monthly' : 'deducted',
           decimal(gross - fee),
           r.currency ?? '',
         ];

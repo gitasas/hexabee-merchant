@@ -11,6 +11,7 @@ type EstoState = {
   shopId?: string | null;
   methods?: { key: string | null; name: string | null; schedule_type: string | null; is_test?: boolean }[];
   missing?: string[];
+  offerable?: boolean;
 };
 
 /**
@@ -146,7 +147,9 @@ export default function EstoCard({
               </>
             )}
           </p>
-          <p className="hb-note">{e.notLiveYet}</p>
+          <p className={`hb-note${state.offerable ? '' : ' hb-note-warn'}`}>
+            {state.offerable ? e.notLiveYet : e.noSchedules}
+          </p>
           <button type="button" className="hb-btn" onClick={disconnect} disabled={busy}>
             {e.disconnect}
           </button>

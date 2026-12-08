@@ -17,6 +17,7 @@ import {
   grossUpMinor,
   grossUpAmountStr,
   visibleMethods as visibleMethodsFor,
+  withEsto,
 } from '../methods';
 
 type Merchant = { business_name: string; iban?: string | null; sort_code?: string | null; account_number?: string | null; slug: string; enabled_methods?: string[] | null; currency?: string | null; fee_mode?: string | null; pos_fee_payer_max?: number | null; payment_rail?: string | null; accepting_payments?: boolean; uses_ledger?: boolean; uses_invoice_purpose?: boolean };
@@ -62,6 +63,21 @@ async function createPaymentSession(opts: {
   paymentLinkShortId?: string | null;
   adminInvoiceId?: string | null;
 }) {
+  // ESTO before the rail: it is the same call whichever rail the merchant is
+  // on, and it never carries a fee.
+  if (opts.methodId === 'esto') {
+    return fetch('/api/payment/esto', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        merchantSlug: opts.slug,
+        amount: opts.amount,
+        reference: opts.reference,
+        ...(opts.paymentLinkShortId ? { payment_link_short_id: opts.paymentLinkShortId } : {}),
+      }),
+    });
+  }
+
   if (opts.rail === 'montonio') {
     return fetch('/api/payment/montonio', {
       method: 'POST',
@@ -344,7 +360,11 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   // and zero on the Stripe rail, which has no flat fee.
   const flatFee = montonioFee(merchant.payment_rail, payLink.fee_mode, merchant.fee_mode);
 
-  const visibleMethods = visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods);
+  const visibleMethods = withEsto(
+    visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods),
+    payLink.currency,
+    merchant.enabled_methods
+  );
 
   /**
    * A fixed-amount link already has the fee inside its amount, baked in when the
@@ -358,6 +378,7 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
    */
   function amountToCharge(methodId: string): string | null {
     if (!effectiveAmount) return null;
+    if (methodId === 'esto') return effectiveAmount;
     if (merchant.payment_rail === 'montonio') return effectiveAmount;
     if (!isOpenAmount) return effectiveAmount;
     if (payLink.fee_mode !== 'payer') return effectiveAmount;
@@ -452,7 +473,7 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
                 <span style={s.methodName}>{t.methodNames[method.id] ?? method.name}</span>
                 <span style={s.methodDesc}>{t.methodDescs[method.id] ?? method.description}</span>
               </div>
-              {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' ? (
+              {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' || method.type === 'esto' ? (
                 <button
                   style={{ ...s.payBtn, opacity: (!!loading || !effectiveAmount) ? 0.6 : 1, cursor: (!!loading || !effectiveAmount) ? 'not-allowed' : 'pointer' }}
                   onClick={() => handlePay(method.id)}
@@ -460,6 +481,11 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
                 >
                   {loading === method.id
                     ? t.redirecting
+                    : method.type === 'esto' && effectiveAmount
+                      // The invoice amount, never a fee: the merchant covers it here.
+                      ? t.checkout.payAmount(
+                          new Intl.NumberFormat('en-GB', { style: 'currency', currency: payLink.currency }).format(Number(effectiveAmount))
+                        )
                     : (() => {
                         // Show the real total whenever it differs from what the
                         // payer typed. Charging more than the number on screen,
@@ -775,7 +801,7 @@ function PaySlugContent() {
     try {
       // On the Montonio rail the flat fee is added server-side, so the plain
       // invoice amount goes out - grossing up here as well would charge twice.
-      const chargedAmount = payerCoversFee && merchant?.payment_rail !== 'montonio'
+      const chargedAmount = payerCoversFee && merchant?.payment_rail !== 'montonio' && methodId !== 'esto'
         ? grossUpAmountStr(effectiveAmount, currency, methodId)
         : effectiveAmount;
       const res = await createPaymentSession({
@@ -825,7 +851,11 @@ function PaySlugContent() {
     if (payLink) return <PayLinkScreen payLink={payLink} merchant={merchant} slug={slug} />;
   }
 
-  const visibleMethods = visibleMethodsFor(merchant.payment_rail, currency, merchant.enabled_methods);
+  const visibleMethods = withEsto(
+    visibleMethodsFor(merchant.payment_rail, currency, merchant.enabled_methods),
+    currency,
+    merchant.enabled_methods
+  );
 
   // Part-way through onboarding: no rail works yet. Rendering pay buttons here
   // would hand the payer a failure that is not theirs to understand.
@@ -909,7 +939,7 @@ function PaySlugContent() {
                   <span style={s.methodName}>{t.methodNames[method.id] ?? method.name}</span>
                   <span style={s.methodDesc}>{t.methodDescs[method.id] ?? method.description}</span>
                 </div>
-                {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' ? (
+                {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' || method.type === 'esto' ? (
                   <button
                     style={{ ...s.payBtn, opacity: (!!loading || !effectiveAmount) ? 0.6 : 1, cursor: (!!loading || !effectiveAmount) ? 'not-allowed' : 'pointer' }}
                     onClick={() => handleStripe(method.id)}
@@ -917,6 +947,9 @@ function PaySlugContent() {
                   >
                     {loading === method.id
                       ? t.redirecting
+                      : method.type === 'esto' && effectiveAmount
+                        // The invoice amount, never a fee: the merchant covers it here.
+                        ? t.checkout.payAmount(new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'EUR' }).format(Number(effectiveAmount)))
                       : method.type === 'montonio' && effectiveAmount
                         ? (flatFee > 0
                             ? t.checkout.payAmount(EUR.format(Number(effectiveAmount) + flatFee))
@@ -1097,7 +1130,7 @@ function PaySlugContent() {
                   <span style={s.methodName}>{t.methodNames[method.id] ?? method.name}</span>
                   <span style={s.methodDesc}>{t.methodDescs[method.id] ?? method.description}</span>
                 </div>
-                {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' ? (
+                {method.type === 'stripe' || method.type === 'stripe_bank' || method.type === 'montonio' || method.type === 'esto' ? (
                   <button
                     style={{ ...s.payBtn, opacity: (!!loading || !effectiveAmount) ? 0.6 : 1, cursor: (!!loading || !effectiveAmount) ? 'not-allowed' : 'pointer' }}
                     onClick={() => handleStripe(method.id)}
@@ -1105,6 +1138,9 @@ function PaySlugContent() {
                   >
                     {loading === method.id
                       ? t.redirecting
+                      : method.type === 'esto' && effectiveAmount
+                        // The invoice amount, never a fee: the merchant covers it here.
+                        ? t.checkout.payAmount(new Intl.NumberFormat('en-GB', { style: 'currency', currency: currency || 'EUR' }).format(Number(effectiveAmount)))
                       : method.type === 'montonio' && effectiveAmount
                         ? (flatFee > 0
                             ? t.checkout.payAmount(EUR.format(Number(effectiveAmount) + flatFee))
