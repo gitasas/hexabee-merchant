@@ -7,6 +7,7 @@ import { Suspense } from 'react';
 import { PayLangProvider, usePayLang, PayLangToggle } from '../i18n';
 import PayerInbox from '../PayerInbox';
 import { isPayable, isSettledToNothing } from '@/lib/invoice-amount';
+import { PHONE_COUNTRIES, checkBuyerEmail, composePhone } from '@/lib/buyer-contact';
 import {
   MONTONIO_METHODS,
   MONTONIO_PREFERRED,
@@ -372,6 +373,23 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   const [buyerName, setBuyerName] = useState('');
   const [buyerEmail, setBuyerEmail] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
+  const [phoneCountry, setPhoneCountry] = useState('+370');
+
+  // Remembered on THIS device after a ticket purchase, so a returning buyer
+  // finds the form filled. Never looked up by email on the server: this page
+  // is public, and that lookup would hand anyone a stranger's name and phone.
+  useEffect(() => {
+    if (!sellsTickets) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem('hb_ticket_buyer') || 'null');
+      if (saved && typeof saved === 'object') {
+        if (typeof saved.name === 'string') setBuyerName(n => n || saved.name);
+        if (typeof saved.email === 'string') setBuyerEmail(v => v || saved.email);
+        if (typeof saved.country === 'string') setPhoneCountry(saved.country);
+        if (typeof saved.phone === 'string') setBuyerPhone(v => v || saved.phone);
+      }
+    } catch { /* storage unavailable - the form simply starts empty */ }
+  }, [sellsTickets]);
 
   const effectiveAmount = isOpenAmount
     ? (manualAmount.trim().replace(',', '.') || null)
@@ -419,9 +437,21 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   async function handlePay(methodId: string) {
     if (!effectiveAmount) return;
     if (sellsTickets && buyerName.trim().length < 2) { setError(t.checkout.buyerNameMissing); return; }
-    // Same shape checks as the route, so the payer hears it before the bank.
-    if (sellsTickets && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail.trim())) { setError(t.checkout.buyerEmailMissing); return; }
-    if (sellsTickets && !/^\+?\d{6,15}$/.test(buyerPhone.replace(/[\s()-]/g, ''))) { setError(t.checkout.buyerPhoneMissing); return; }
+    // Same rules as the route (lib/buyer-contact.ts), so the payer hears it
+    // before the bank does.
+    let phoneFull = '';
+    if (sellsTickets) {
+      const em = checkBuyerEmail(buyerEmail);
+      if (!em.ok) { setError(em.error === 'email_disposable' ? t.checkout.buyerEmailDisposable : t.checkout.buyerEmailMissing); return; }
+      const ph = composePhone(phoneCountry, buyerPhone);
+      if (!ph.ok) { setError(ph.error === 'phone_local_prefix' ? t.checkout.buyerPhoneLocalPrefix : t.checkout.buyerPhoneMissing); return; }
+      phoneFull = ph.value;
+      try {
+        localStorage.setItem('hb_ticket_buyer', JSON.stringify({
+          name: buyerName.trim(), email: em.value, country: phoneCountry, phone: buyerPhone.trim(),
+        }));
+      } catch { /* not worth an error */ }
+    }
     setError(null);
     setLoading(methodId);
     try {
@@ -434,7 +464,7 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         reference: effectiveReference,
         email: 'payer@hexabee.com',
         paymentLinkShortId: payLink.short_id,  // for webhook → increment
-        ...(sellsTickets ? { quantity, buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(), buyerPhone: buyerPhone.trim() } : {}),
+        ...(sellsTickets ? { quantity, buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(), buyerPhone: phoneFull } : {}),
       });
       const data = await res.json();
       if (!res.ok || !data.payment_url) {
@@ -443,6 +473,8 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
           : data.error === 'buyer_name_required' ? t.checkout.buyerNameMissing
           : data.error === 'buyer_email_required' ? t.checkout.buyerEmailMissing
           : data.error === 'buyer_phone_required' ? t.checkout.buyerPhoneMissing
+          : data.error === 'buyer_phone_local_prefix' ? t.checkout.buyerPhoneLocalPrefix
+          : data.error === 'buyer_email_disposable' ? t.checkout.buyerEmailDisposable
           : data.error === 'link_unavailable' ? t.checkout.linkClosed
           : t.sessionError
         );
@@ -522,11 +554,21 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
             </label>
             <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
               <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.buyerPhone}</span>
-              <input
-                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
-                type="tel" autoComplete="tel" maxLength={40}
-                value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)}
-              />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <select
+                  aria-label={t.checkout.phoneCountry}
+                  style={{ padding: '10px 6px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                  value={phoneCountry} onChange={e => setPhoneCountry(e.target.value)}
+                >
+                  {PHONE_COUNTRIES.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+                </select>
+                <input
+                  style={{ flex: 1, minWidth: 0, padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                  type="tel" autoComplete="tel-national" maxLength={40} placeholder="612 34567"
+                  value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)}
+                />
+              </div>
+              <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>{t.checkout.buyerPhoneHint}</span>
             </label>
           </div>
         )}

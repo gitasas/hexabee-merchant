@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { checkBuyerEmail, checkIntlPhone } from '@/lib/buyer-contact';
 import { randomUUID } from 'crypto';
 import { query, queryOne } from '@/lib/db';
 import { PLATFORM_FEE_EUR, PROCESSING_FEE_EUR } from '@/app/pay/methods';
@@ -276,16 +277,25 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'buyer_name_required' }, { status: 400 });
           }
           // Email and phone (2026-12-10): how the organiser reaches a ticket
-          // holder, and where the ticket can be sent later. Checked for shape
-          // only - the bank authenticates the payer, not us.
-          const buyerEmail = typeof body.buyer_email === 'string' ? body.buyer_email.trim().toLowerCase().slice(0, 320) : '';
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) {
-            return NextResponse.json({ error: 'buyer_email_required' }, { status: 400 });
+          // holder, and where the ticket is sent. Same rules as the pay page,
+          // from lib/buyer-contact.ts: international phone only, no
+          // disposable mailbox. The bank authenticates the payer, not us.
+          const emailCheck = checkBuyerEmail(typeof body.buyer_email === 'string' ? body.buyer_email : '');
+          if (!emailCheck.ok) {
+            return NextResponse.json(
+              { error: emailCheck.error === 'email_disposable' ? 'buyer_email_disposable' : 'buyer_email_required' },
+              { status: 400 }
+            );
           }
-          const buyerPhone = typeof body.buyer_phone === 'string' ? body.buyer_phone.replace(/[\s()-]/g, '').slice(0, 40) : '';
-          if (!/^\+?\d{6,15}$/.test(buyerPhone)) {
-            return NextResponse.json({ error: 'buyer_phone_required' }, { status: 400 });
+          const phoneCheck = checkIntlPhone(typeof body.buyer_phone === 'string' ? body.buyer_phone : '');
+          if (!phoneCheck.ok) {
+            return NextResponse.json(
+              { error: phoneCheck.error === 'phone_local_prefix' ? 'buyer_phone_local_prefix' : 'buyer_phone_required' },
+              { status: 400 }
+            );
           }
+          const buyerEmail = emailCheck.value;
+          const buyerPhone = phoneCheck.value;
           linkAmount = (link.amount_minor * quantity) / 100;
           const label = (link.reference ?? '').trim();
           // What the merchant's bank statement shows: event, who, how many.
