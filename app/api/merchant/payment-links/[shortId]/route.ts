@@ -1,0 +1,51 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getSession } from '@/lib/merchant-auth';
+import { query } from '@/lib/db';
+
+/**
+ * The door list for a ticket link: every paid purchase, with the name the
+ * buyer gave and how many tickets it bought. Scoped to the session's merchant,
+ * so a guessed short id from someone else's link returns nothing.
+ */
+type Row = {
+  id: string;
+  buyer_name: string | null;
+  quantity: number | null;
+  amount: string | null;
+  currency: string | null;
+  reference: string | null;
+  created_at: string;
+};
+
+export async function GET(_req: NextRequest, { params }: { params: Promise<{ shortId: string }> }) {
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const { shortId } = await params;
+  if (!/^[A-Za-z0-9]{4,32}$/.test(shortId)) return NextResponse.json({ rows: [] });
+
+  try {
+    const rows = await query<Row>(
+      `SELECT id, buyer_name, quantity, amount, currency, reference, created_at
+         FROM merchant_payments
+        WHERE merchant_id = $1 AND payment_link_short_id = $2 AND status = 'paid'
+        ORDER BY LOWER(COALESCE(buyer_name, '')), created_at`,
+      [session.id, shortId]
+    );
+    return NextResponse.json({
+      rows: rows.map(r => ({
+        id: r.id,
+        buyer_name: r.buyer_name,
+        quantity: r.quantity ?? 1,
+        amount: r.amount != null ? Number(r.amount) : null,
+        currency: r.currency ?? 'EUR',
+        reference: r.reference,
+        created_at: r.created_at,
+      })),
+    });
+  } catch (err) {
+    // Most likely the quantity/buyer_name columns are not there yet. Say so
+    // rather than show an empty list that reads as "nobody paid".
+    console.error('[payment-link list] failed', String(err));
+    return NextResponse.json({ error: 'unavailable' }, { status: 503 });
+  }
+}

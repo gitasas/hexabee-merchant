@@ -33,6 +33,9 @@ type PayLinkData = {
   merchant_slug: string;
   merchant_name: string;
   fee_mode?: string | null;      // 'merchant' | 'payer' | null on older links
+  allow_quantity?: boolean;      // tickets: several at the fixed price
+  max_per_order?: number | null;
+  remaining?: number | null;     // seats left, when the link has a limit
 };
 
 const EUR = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
@@ -62,6 +65,8 @@ async function createPaymentSession(opts: {
   purposeFromPdf?: string | null;
   paymentLinkShortId?: string | null;
   adminInvoiceId?: string | null;
+  quantity?: number;
+  buyerName?: string;
 }) {
   // ESTO before the rail: it is the same call whichever rail the merchant is
   // on, and it never carries a fee.
@@ -101,6 +106,9 @@ async function createPaymentSession(opts: {
         // Not a hint the browser is trusted on: the route re-reads the link to
         // decide who covers the flat fee, and this only names which link.
         ...(opts.paymentLinkShortId ? { payment_link_short_id: opts.paymentLinkShortId } : {}),
+        // Tickets. The route multiplies the link's own price; these only say
+        // how many and for whom.
+        ...(opts.quantity ? { quantity: opts.quantity, buyer_name: opts.buyerName ?? '' } : {}),
       }),
     });
   }
@@ -350,9 +358,20 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Tickets (2026-12-10): a fixed-price link on the Montonio rail may sell
+  // several in one payment. Only there, because only /api/payment/montonio
+  // multiplies the price server-side; elsewhere the link stays one per payment.
+  const sellsTickets = !!payLink.allow_quantity && !isOpenAmount && merchant.payment_rail === 'montonio';
+  const maxTickets = Math.max(1, Math.min(
+    payLink.max_per_order ?? 10,
+    payLink.remaining ?? Number.POSITIVE_INFINITY,
+  ));
+  const [quantity, setQuantity] = useState(1);
+  const [buyerName, setBuyerName] = useState('');
+
   const effectiveAmount = isOpenAmount
     ? (manualAmount.trim().replace(',', '.') || null)
-    : String(payLink.amount_minor! / 100);
+    : String((payLink.amount_minor! * (sellsTickets ? quantity : 1)) / 100);
   // readonly-if-set: reference field is read-only when the link specifies a reference
   const effectiveReference = payLink.reference ?? (manualReference.trim() || null);
 
@@ -360,11 +379,14 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   // and zero on the Stripe rail, which has no flat fee.
   const flatFee = montonioFee(merchant.payment_rail, payLink.fee_mode, merchant.fee_mode);
 
-  const visibleMethods = withEsto(
-    visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods),
-    payLink.currency,
-    merchant.enabled_methods
-  );
+  // No ESTO on a ticket link: the ESTO route does not multiply the price.
+  const visibleMethods = sellsTickets
+    ? visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods)
+    : withEsto(
+        visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods),
+        payLink.currency,
+        merchant.enabled_methods
+      );
 
   /**
    * A fixed-amount link already has the fee inside its amount, baked in when the
@@ -392,6 +414,7 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
 
   async function handlePay(methodId: string) {
     if (!effectiveAmount) return;
+    if (sellsTickets && buyerName.trim().length < 2) { setError(t.checkout.buyerNameMissing); return; }
     setError(null);
     setLoading(methodId);
     try {
@@ -404,9 +427,18 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         reference: effectiveReference,
         email: 'payer@hexabee.com',
         paymentLinkShortId: payLink.short_id,  // for webhook → increment
+        ...(sellsTickets ? { quantity, buyerName: buyerName.trim() } : {}),
       });
       const data = await res.json();
-      if (!res.ok || !data.payment_url) { setError(data.error || t.sessionError); return; }
+      if (!res.ok || !data.payment_url) {
+        setError(
+          data.error === 'not_enough_left' ? t.checkout.notEnoughLeft(Number(data.remaining) || 0)
+          : data.error === 'buyer_name_required' ? t.checkout.buyerNameMissing
+          : data.error === 'link_unavailable' ? t.checkout.linkClosed
+          : t.sessionError
+        );
+        return;
+      }
       window.location.href = data.payment_url;
     } catch (err) {
       setError(err instanceof Error ? err.message : t.networkError);
@@ -435,7 +467,43 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
             />
           </div>
         ) : (
-          <div style={s.amountBlock}>{fixedAmountFormatted}</div>
+          <div style={s.amountBlock}>
+            {sellsTickets
+              ? new Intl.NumberFormat('en-EU', { style: 'currency', currency: payLink.currency }).format(Number(effectiveAmount))
+              : fixedAmountFormatted}
+          </div>
+        )}
+
+        {sellsTickets && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, margin: '0 0 18px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div style={{ display: 'flex', flexDirection: 'column' }}>
+                <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.ticketsLabel}</span>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  {t.checkout.perTicket(fixedAmountFormatted ?? '')}
+                  {payLink.remaining != null ? ` · ${t.checkout.seatsLeft(payLink.remaining)}` : ''}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <button type="button" aria-label="-" disabled={quantity <= 1}
+                  onClick={() => setQuantity(q => Math.max(1, q - 1))}
+                  style={{ width: 40, height: 40, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 20, cursor: quantity <= 1 ? 'not-allowed' : 'pointer', opacity: quantity <= 1 ? 0.4 : 1 }}>−</button>
+                <span style={{ minWidth: 28, textAlign: 'center', fontSize: 20, fontWeight: 700 }}>{quantity}</span>
+                <button type="button" aria-label="+" disabled={quantity >= maxTickets}
+                  onClick={() => setQuantity(q => Math.min(maxTickets, q + 1))}
+                  style={{ width: 40, height: 40, borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface)', color: 'var(--text)', fontSize: 20, cursor: quantity >= maxTickets ? 'not-allowed' : 'pointer', opacity: quantity >= maxTickets ? 0.4 : 1 }}>+</button>
+              </div>
+            </div>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.buyerName}</span>
+              <input
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                type="text" autoComplete="name" maxLength={120}
+                value={buyerName} onChange={e => setBuyerName(e.target.value)}
+              />
+              <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>{t.checkout.buyerNameHint}</span>
+            </label>
+          </div>
         )}
 
         {/* Details */}

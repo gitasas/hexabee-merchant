@@ -18,6 +18,8 @@ type PaymentLink = {
   created_at: string;
   updated_at: string;
   fee_mode?: string | null;   // 'merchant' | 'payer' | null on links made before the choice existed
+  allow_quantity?: boolean;   // tickets: several per payment; used_count then counts tickets
+  max_per_order?: number | null;
 };
 
 // Only the currencies of the countries HexaBee can actually take a payment in:
@@ -95,6 +97,8 @@ export default function PaymentLinksPage() {
   const [fExpiresAt, setFExpiresAt] = useState('');
   const [fMaxUses, setFMaxUses] = useState('');
   const [fFeeMode, setFFeeMode] = useState<'merchant' | 'payer'>('merchant');
+  const [fTickets, setFTickets] = useState(false);
+  const [fMaxPerOrder, setFMaxPerOrder] = useState('10');
 
   useEffect(() => {
     fetch('/api/merchant/profile')
@@ -158,6 +162,8 @@ export default function PaymentLinksPage() {
     setFExpiresAt('');
     setFMaxUses('');
     setFFeeMode('merchant');
+    setFTickets(false);
+    setFMaxPerOrder('10');
     setFormError(null);
     setCreatedLink(null);
   }
@@ -195,6 +201,13 @@ export default function PaymentLinksPage() {
       }
       if (fReference.trim()) body.reference = fReference.trim();
       if (fExpiresAt) body.expires_at = new Date(fExpiresAt).toISOString();
+      // Tickets: Montonio rail and a fixed price only - the price is what the
+      // payment route multiplies, and only that route does.
+      if (fTickets && isMontonio && !fOpenAmount) {
+        body.allow_quantity = true;
+        const mpo = parseInt(fMaxPerOrder, 10);
+        body.max_per_order = !isNaN(mpo) && mpo >= 1 ? Math.min(mpo, 100) : 10;
+      }
       if (fMaxUses.trim()) {
         const mu = parseInt(fMaxUses, 10);
         if (!isNaN(mu) && mu > 0) body.max_uses = mu;
@@ -392,6 +405,23 @@ export default function PaymentLinksPage() {
               />
             </label>
 
+            {isMontonio && !fOpenAmount && (
+              <div className="hb-field">
+                <label className="hb-check">
+                  <input type="checkbox" checked={fTickets} onChange={e => setFTickets(e.target.checked)} />
+                  {t.links.sellTickets}
+                </label>
+                <p className="hb-note">{t.links.sellTicketsSub}</p>
+                {fTickets && (
+                  <label className="hb-field">
+                    {t.links.maxPerOrder}
+                    <input className="hb-input" type="number" min="1" max="100" step="1"
+                      value={fMaxPerOrder} onChange={e => setFMaxPerOrder(e.target.value)} />
+                  </label>
+                )}
+              </div>
+            )}
+
             <div className="hb-grid-2">
               <label className="hb-field">
                 <span>{t.links.expiresAt} <span className="hb-optional">{t.common.optional}</span></span>
@@ -478,6 +508,7 @@ export default function PaymentLinksPage() {
                       </td>
                       <td data-label={t.links.thUses} className="hb-num">
                         {link.used_count}{link.max_uses != null ? ` / ${link.max_uses}` : ''}
+                        {link.allow_quantity ? ` ${t.links.ticketsWord}` : ''}
                       </td>
                       <td data-label={t.links.thCreated}>{formatDate(link.created_at)}</td>
                       <td data-label="">
@@ -489,6 +520,11 @@ export default function PaymentLinksPage() {
                           >
                             {isCopied ? '✓' : t.links.rowCopy}
                           </button>
+                          {link.allow_quantity && (
+                            <a className="hb-btn sm" href={`/merchant/payment-links/${encodeURIComponent(link.short_id)}`}>
+                              {t.links.rowList}
+                            </a>
+                          )}
                           {link.status === 'active' && (
                             <button type="button" className="hb-btn sm" onClick={() => sendByEmail(link)}>
                               {t.links.rowSend}

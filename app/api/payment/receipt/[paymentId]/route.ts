@@ -107,6 +107,23 @@ export async function GET(
       console.warn('[receipt] notice lookup failed', String(err));
     }
 
+    // Tickets: the receipt IS the ticket, so it names the buyer and the count.
+    // Own query - a missing column costs these lines, not the receipt.
+    let tickets: { quantity: number; buyer_name: string | null } | null = null;
+    try {
+      const tk = await queryOne<{ quantity: number | null; buyer_name: string | null; description: string | null }>(
+        `SELECT quantity, buyer_name, payment_description AS description
+           FROM merchant_payments WHERE id = $1 AND quantity IS NOT NULL`,
+        [paymentId]
+      );
+      if (tk?.quantity) {
+        tickets = { quantity: tk.quantity, buyer_name: tk.buyer_name };
+        paymentPurpose = tk.description?.trim() || paymentPurpose;
+      }
+    } catch (err) {
+      console.warn('[receipt] ticket lookup failed', String(err));
+    }
+
     const amountTotal = row.amount != null ? Math.round(Number(row.amount) * 100) : null;
     // What the payer was charged on top of the invoice. Rows written before the
     // column existed have null here, and the receipt then shows the total only
@@ -131,6 +148,9 @@ export async function GET(
         // Set only for a notice payment: "try again" goes back to the notice,
         // not to one invoice of it.
         notice_token: noticeToken,
+        // Set only for a ticket purchase through a quantity payment link.
+        ticket_quantity: tickets?.quantity ?? null,
+        ticket_buyer: tickets?.buyer_name ?? null,
         // Null unless this merchant's payments really carry it. The receipt then
         // shows it as the purpose and keeps the reference on its own line - the
         // payer's own accounting still needs to know which invoice was paid.

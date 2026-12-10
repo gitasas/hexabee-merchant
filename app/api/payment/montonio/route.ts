@@ -126,6 +126,35 @@ async function payerCoversProcessing(
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+type LinkRow = {
+  merchant_slug?: string | null;
+  amount_minor?: number | null;
+  reference?: string | null;
+  allow_quantity?: boolean | null;
+  max_per_order?: number | null;
+  remaining?: number | null;
+};
+
+/**
+ * The payment link as the backend holds it. 'gone' is a link that exists but
+ * may no longer be paid (expired, sold out, disabled); null is "could not
+ * look", which an ordinary link survives and a ticket link does not.
+ */
+async function readPayLink(shortId: string, merchantSlug: string): Promise<LinkRow | 'gone' | null> {
+  const base = (process.env.ADMIN_API_BASE_URL || '').replace(/\/$/, '');
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/api/plugin/payment-links/${encodeURIComponent(shortId)}`, { cache: 'no-store' });
+    if (res.status === 410) return 'gone';
+    if (!res.ok) return null;
+    const link = (await res.json()) as LinkRow;
+    if (String(link?.merchant_slug ?? '').toLowerCase() !== merchantSlug.toLowerCase()) return null;
+    return link;
+  } catch {
+    return null;
+  }
+}
+
 // merchant_payments.provider holds the payment method type, not the PSP.
 const METHOD_TO_PROVIDER: Record<string, string> = {
   paymentInitiation: 'montonio_bank',
@@ -214,7 +243,50 @@ export async function POST(req: NextRequest) {
       };
     }
 
-    const invoiceAmount = notice ? notice.amount : Number(String(amount).replace(',', '.'));
+    // ⚠️ Tickets (2026-12-10): a fixed-price link may sell several at once, and
+    // what the payer owes is price x quantity - computed HERE from the link,
+    // never taken from the browser. The same read closes an older gap: a
+    // fixed-amount link used to charge whatever amount the browser sent.
+    let ticket: { quantity: number; buyerName: string; purpose: string; reference: string | null } | null = null;
+    let linkAmount: number | null = null;
+    const linkId = !notice && typeof payment_link_short_id === 'string' ? payment_link_short_id.trim() : '';
+    if (linkId) {
+      const link = await readPayLink(linkId, String(merchantSlug));
+      if (link === 'gone') {
+        return NextResponse.json({ error: 'link_unavailable' }, { status: 410 });
+      }
+      const wantsTickets = Number(body.quantity) > 1 || (typeof body.buyer_name === 'string' && body.buyer_name.trim() !== '');
+      if (!link && wantsTickets) {
+        // Cannot see the price or the seats left: refusing beats guessing.
+        return NextResponse.json({ error: 'link_unreadable' }, { status: 503 });
+      }
+      if (link && typeof link.amount_minor === 'number' && link.amount_minor > 0) {
+        linkAmount = link.amount_minor / 100;
+        if (link.allow_quantity) {
+          const maxPerOrder = Math.max(1, Math.min(Number(link.max_per_order) || 10, 100));
+          const quantity = Math.floor(Number(body.quantity) || 1);
+          if (quantity < 1 || quantity > maxPerOrder) {
+            return NextResponse.json({ error: 'bad_quantity' }, { status: 400 });
+          }
+          if (link.remaining != null && quantity > link.remaining) {
+            return NextResponse.json({ error: 'not_enough_left', remaining: link.remaining }, { status: 409 });
+          }
+          const buyerName = typeof body.buyer_name === 'string' ? body.buyer_name.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+          if (buyerName.length < 2) {
+            return NextResponse.json({ error: 'buyer_name_required' }, { status: 400 });
+          }
+          linkAmount = (link.amount_minor * quantity) / 100;
+          const label = (link.reference ?? '').trim();
+          // What the merchant's bank statement shows: event, who, how many.
+          const purpose = [label, buyerName, `${quantity} vnt.`].filter(Boolean).join(', ').slice(0, 140);
+          ticket = { quantity, buyerName, purpose, reference: label || null };
+        }
+      }
+    }
+
+    const invoiceAmount = notice
+      ? notice.amount
+      : linkAmount ?? Number(String(amount).replace(',', '.'));
     if (!Number.isFinite(invoiceAmount) || invoiceAmount <= 0) {
       return NextResponse.json({ error: 'Invalid amount' }, { status: 400 });
     }
@@ -277,6 +349,7 @@ export async function POST(req: NextRequest) {
     // A notice composes its own purpose: every ticked number, then the buyer's
     // code and name - what the bookkeeper reconciles by.
     if (notice) paymentDescription = notice.purpose;
+    if (ticket) paymentDescription = ticket.purpose;
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (process.env.BACKEND_API_TOKEN) {
@@ -369,7 +442,7 @@ export async function POST(req: NextRequest) {
         // total from this column.
         chargedAmount,
         currency ?? 'EUR',
-        reference ?? null,
+        ticket ? ticket.reference : reference ?? null,
         // Stripe carries this in session metadata and the Node backend reads it
         // back off the webhook. Montonio's token has no room for our own fields,
         // so the link is remembered on the row instead - without it a paid link
@@ -383,6 +456,19 @@ export async function POST(req: NextRequest) {
         feeCharged,
       ]
     );
+
+    // The ticket half on its own statement, so a backend deploy that has not
+    // added the columns yet costs the door list, never the payment.
+    if (ticket) {
+      try {
+        await query(
+          `UPDATE merchant_payments SET quantity = $2, buyer_name = $3, payment_description = $4 WHERE id = $1`,
+          [paymentId, ticket.quantity, ticket.buyerName, ticket.purpose]
+        );
+      } catch (err) {
+        console.error('[montonio] could not record ticket details', String(err));
+      }
+    }
 
     // POS v2: tie this payment to the amount the till is showing, so the
     // counter screen can flip to "Paid ✓" off the webhook without knowing

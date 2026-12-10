@@ -118,7 +118,7 @@ async function resolveSecret(orderToken: string): Promise<string | null> {
  * Best-effort by design: a counter that failed to move must not turn a settled
  * payment into a webhook Montonio keeps retrying.
  */
-async function countPaymentLinkUse(shortId: string): Promise<void> {
+async function countPaymentLinkUse(shortId: string, count = 1): Promise<void> {
   const base = (process.env.ADMIN_API_BASE_URL || '').replace(/\/$/, '');
   const token = process.env.INTERNAL_SERVICE_TOKEN;
   if (!base || !token) {
@@ -127,10 +127,10 @@ async function countPaymentLinkUse(shortId: string): Promise<void> {
   }
   try {
     const res = await fetch(
-      `${base}/api/plugin/payment-links/${encodeURIComponent(shortId)}/increment`,
+      `${base}/api/plugin/payment-links/${encodeURIComponent(shortId)}/increment?count=${count}`,
       { method: 'POST', headers: { 'X-Internal-Token': token } }
     );
-    console.log('[Montonio webhook] payment link use counted', { shortId, ok: res.ok });
+    console.log('[Montonio webhook] payment link use counted', { shortId, count, ok: res.ok });
   } catch (err) {
     console.error('[Montonio webhook] payment link increment failed', String(err));
   }
@@ -208,7 +208,19 @@ async function handleOrderToken(orderToken: string) {
     }
 
     if (firstTime && row?.payment_link_short_id) {
-      await countPaymentLinkUse(row.payment_link_short_id);
+      // A ticket link counts tickets, not payments: two tickets in one payment
+      // take two seats. Read on its own so a missing column (backend deploy
+      // pending) costs the count, never the webhook.
+      let count = 1;
+      try {
+        const q = await queryOne<{ quantity: number | null }>(
+          'SELECT quantity FROM merchant_payments WHERE id = $1', [ref]
+        );
+        if (q?.quantity && q.quantity > 1) count = q.quantity;
+      } catch (err) {
+        console.warn('[Montonio webhook] quantity unreadable, counting 1', String(err));
+      }
+      await countPaymentLinkUse(row.payment_link_short_id, count);
     }
 
     // POS v2: settle the till's request, so the counter screen turns into

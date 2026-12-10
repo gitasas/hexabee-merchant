@@ -15,7 +15,7 @@ type SessionData = {
   // Stripe session, where the gross-up is baked into the amount and not recorded.
   payer_fee?: number | null;
   invoice_amount?: number | null;
-  metadata: Record<string, string>;
+  metadata: Record<string, string>; // ticket_quantity arrives as a number
   customer_details: { email?: string | null; name?: string | null } | null;
 };
 
@@ -103,6 +103,8 @@ function PaymentSuccessContent() {
   // of which rail carried their money.
   const paymentId = searchParams.get('payment_id');
   const [session, setSession] = useState<SessionData | null>(null);
+  // Tickets bought through a quantity payment link; 0 for everything else.
+  const ticketQty = Number(session?.metadata?.ticket_quantity) || 0;
   const [loading, setLoading] = useState(true);
   // Still true while the provider's notification may yet arrive. Once the polls
   // are spent and the payment is still not paid, it did not happen.
@@ -246,7 +248,7 @@ function PaymentSuccessContent() {
       const hasFee = session.payer_fee != null && session.payer_fee > 0 && session.invoice_amount != null;
       const rows: [string, string][] = hasFee
         ? [
-            [t.receipt.invoiceAmount, pdfAmount(session.invoice_amount!, session.currency)],
+            [ticketQty ? t.receipt.ticketCount(ticketQty) : t.receipt.invoiceAmount, pdfAmount(session.invoice_amount!, session.currency)],
             [t.receipt.linkFee, pdfAmount(session.payer_fee!, session.currency)],
             [t.receipt.totalPaid, pdfAmount(session.amount_total, session.currency)],
           ]
@@ -262,7 +264,12 @@ function PaymentSuccessContent() {
       // invoice number, the number keeps a line of its own: the payer's own
       // accounting still has to know which invoice this settled (2026-10-05).
       const purpose = session.metadata?.payment_purpose?.trim() || null;
-      if (purpose) {
+      if (ticketQty) {
+        // A ticket: who it is for and for what, checked against a list at the door.
+        if (!hasFee) rows.push([t.receipt.ticketCount(ticketQty), String(ticketQty)]);
+        if (session.metadata?.ticket_buyer) rows.push([t.receipt.ticketHolder, String(session.metadata.ticket_buyer)]);
+        if (session.metadata?.reference) rows.push([t.receipt.ticketEvent, session.metadata.reference]);
+      } else if (purpose) {
         rows.push([t.receipt.reference, purpose]);
         if (session.metadata?.reference) rows.push([t.receipt.invoiceNumber, session.metadata.reference]);
       } else if (session.metadata?.reference) {
@@ -365,9 +372,20 @@ function PaymentSuccessContent() {
           <>
             {/* Summary */}
             <div style={{ background: 'var(--bg)', borderRadius: 12, padding: '16px 18px', marginBottom: 20, display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left' }}>
+              {ticketQty > 0 && (
+                <>
+                  {session.metadata?.ticket_buyer && (
+                    <Row label={t.successPage.ticketHolder} value={String(session.metadata.ticket_buyer)} highlight />
+                  )}
+                  {session.metadata?.reference && <Row label={t.successPage.ticketEvent} value={session.metadata.reference} />}
+                  {!(session.payer_fee != null && session.payer_fee > 0) && (
+                    <Row label={t.successPage.ticketCount(ticketQty)} value={String(ticketQty)} />
+                  )}
+                </>
+              )}
               {session.payer_fee != null && session.payer_fee > 0 && session.invoice_amount != null ? (
                 <>
-                  <Row label={t.successPage.invoiceAmount} value={formatAmount(session.invoice_amount, session.currency, t.locale)} />
+                  <Row label={ticketQty ? t.successPage.ticketCount(ticketQty) : t.successPage.invoiceAmount} value={formatAmount(session.invoice_amount, session.currency, t.locale)} />
                   <Row label={t.successPage.linkFee} value={formatAmount(session.payer_fee, session.currency, t.locale)} />
                   <Row label={t.successPage.totalPaid} value={formatAmount(session.amount_total, session.currency, t.locale)} />
                 </>
@@ -379,7 +397,7 @@ function PaymentSuccessContent() {
                 label={t.successPage.reference}
                 value={session.metadata?.payment_purpose?.trim() || session.metadata?.reference || '-'}
               />
-              {session.metadata?.payment_purpose?.trim() && session.metadata?.reference && (
+              {!ticketQty && session.metadata?.payment_purpose?.trim() && session.metadata?.reference && (
                 <Row label={t.successPage.invoiceNumber} value={session.metadata.reference} />
               )}
               <Row
