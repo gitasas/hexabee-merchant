@@ -376,6 +376,28 @@ the fee mode says payer), but it was built for Montonio, where it is the only
 way a counter payment can work at all. Fits €50+ tickets - €0.49 on a €3 coffee
 is 16 %.
 
+## Tickets on a payment link (2026-12-10, staging)
+
+A fixed-price payment link on the **Montonio rail** can sell several at once
+(`payment_links.allow_quantity`, `max_per_order`). The payer picks how many and
+types their name; the receipt shows name, event and count and **is the ticket**;
+the portal's "Dalyviai" page (`/merchant/payment-links/<short_id>`) is the
+printable door list. Not a ticketing system: no per-ticket QR, no seats.
+
+- ⚠️ **`/api/payment/montonio` multiplies the link's OWN price**, re-read from
+  cooperative-luck; the browser's amount is ignored. Since the same change a
+  fixed-amount link is enforced server-side for every payment (before, the
+  route trusted the browser's figure).
+- **`max_uses` counts tickets**, so it is the seat limit: the webhook passes
+  `merchant_payments.quantity` to `increment?count=`. `remaining` is checked at
+  order creation, not at payment, so two buyers at once can oversell slightly.
+- **One 0,49 EUR per payment, not per ticket** - assumed, not yet confirmed by
+  Gytis; pricing is his call.
+- ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
+  never see the option.
+- `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
+  a split deploy costs the ticket details, never the payment.
+
 ## Payment notices - one payment for several older invoices (2026-12-02)
 
 `/n/<token>` (`app/n/[token]/NoticeScreen.tsx`, `/api/notice/[token]`) lists a
