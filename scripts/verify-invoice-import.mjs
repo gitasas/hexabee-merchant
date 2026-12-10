@@ -262,6 +262,27 @@ try {
   // text alone suggests `ignore` for both and the mapping misses half the
   // invoice - caught by this check, not by reading the code.
   const sug = imp.suggestMapping(REAL_HEADERS, sheet.grid.slice(6));
+
+  // ⚠️ 2026-12-10: Baltijos licėjus appended " EUR" to every heading and no
+  // invoice could be issued - "Komentarai EUR" became a charge and every line
+  // read "Pietūs EUR". A currency word is a unit, never a role, so the same
+  // headings with it appended (or in brackets) must map identically, wording
+  // included. Proven against the code before the fix: 6 of these failed.
+  for (const suffix of [' EUR', ' (EUR)', ' €', ', eur']) {
+    const withCur = imp.suggestMapping(
+      REAL_HEADERS.map(h => ({ ...h, label: h.label + suffix })), sheet.grid.slice(6));
+    for (const h of REAL_HEADERS) {
+      eq(`"${h.label}${suffix}" keeps its role`, withCur[h.col]?.role, sug[h.col]?.role);
+      eq(`"${h.label}${suffix}" keeps its wording`, withCur[h.col]?.description, sug[h.col]?.description);
+    }
+  }
+  // Heading-only (no data) too: there the currency fallback is the only money
+  // signal, and a closing balance or a comment must still not become a charge.
+  for (const label of ['Likutis pabaigai EUR', 'Komentarai EUR', 'Įplaukos EUR', 'Pastabos (EUR)']) {
+    eq(`"${label}" is not a charge`, imp.suggestMapping([{ col: 'A', label }]).A.role === 'line_amount', false);
+  }
+  eq('"Pietūs EUR" alone is a charge', imp.suggestMapping([{ col: 'A', label: 'Pietūs EUR' }]).A.role, 'line_amount');
+  eq('"Europos kalba" is not mistaken for a currency', imp.stripCurrency('Europos kalba'), 'Europos kalba');
   const WANT_ROLE = {
     B: 'subject_name', C: 'ignore', D: 'payer_name', E: 'payer_email',
     // ⚠️ `ignore` until 2026-11-03, which is the whole defect: an ignored

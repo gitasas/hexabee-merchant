@@ -1050,6 +1050,17 @@ the same kind of thing - a rule that cannot be caught by a type check:
   through the reader and the mapping. Every row of that fixture is a shape
   found in a merchant's real sheet - a hand override, float noise, a formula
   with no cached value, a price list below the data.
+- ⚠️ **A currency word in a heading is a unit, never a role (2026-12-10).**
+  Baltijos licėjus appended " EUR" to every heading and the month could not
+  be issued: "Komentarai EUR" fell through to the `eur` money rule and became
+  a charge (10 rows refused), and every line read "Pietūs EUR". The mapping is
+  re-detected from the headings on every upload, so a renamed heading changes
+  the role whatever was saved. `stripCurrency` takes the word off before any
+  rule reads it; a bare currency still counts as money only past
+  `NOT_A_CHARGE` (balances, receipts, comments). Their real October file with
+  " EUR" appended now gives the same 47 invoices as without, and
+  `verify:invoice-import` pins four suffix shapes - six of its cases failed
+  on the old code.
 - ⚠️ **The letterhead card is no longer owner-only (2026-11-03), and the field
   list is the thing that can now fail silently.** It was owner-only on the
   reasoning that a payee on an accounting document is the same class of

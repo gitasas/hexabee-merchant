@@ -1075,6 +1075,28 @@ export function withSavedRefinements(
   return out;
 }
 
+/** A currency word or sign standing on its own in a heading. */
+const CURRENCY_TOKEN = /(?:^|[\s(\[\/,;:-])(?:eur|eurų|euru|euro|eurai)\.?(?=$|[\s)\]\/,;:.])|€/i;
+const CURRENCY_TOKEN_G = new RegExp(CURRENCY_TOKEN.source, 'gi');
+
+/** "Likutis pabaigai (EUR)" -> "Likutis pabaigai". Leaves "Europa" alone. */
+export function stripCurrency(label: string): string {
+  return label
+    .replace(CURRENCY_TOKEN_G, m => (/^[\s(\[\/,;:-]/.test(m) ? m[0] : ' '))
+    .replace(/[(\[]\s*[)\]]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim()
+    // "Kita, eur" leaves "Kita," behind - a separator with nothing after it.
+    .replace(/\s*[,;:\/-]+$/, '')
+    .trim();
+}
+
+/**
+ * Headings that carry numbers in euros and are not a charge. Only consulted
+ * for the bare-currency fallback; every named role above it wins first.
+ */
+const NOT_A_CHARGE = /likut|permok|įsiskolin|isiskolin|komentar|pastab|comment|note|įplauk|iplauk|apmokėt|apmoket|sumokėt|sumoket|\bpaid\b|received|avans|advance|prepa/;
+
 /**
  * A first guess at what each column means, from its heading.
  *
@@ -1108,7 +1130,15 @@ export function suggestMapping(
   sample?: Cell[][]
 ): Record<string, ColumnMapping> {
   const columns: Record<string, ColumnMapping> = {};
-  const norm = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
+  // ⚠️ **The currency is taken off a heading before any rule reads it
+  // (2026-12-10).** Baltijos licėjus appended " EUR" to their headings one
+  // month and no invoice could be issued: "Likutis pabaigai EUR" and
+  // "Komentarai EUR" fell through every exclusion to the `eur` money rule, so
+  // a closing balance and a comment column were summed into the charges and
+  // the totals check refused every row. A currency word says what unit a
+  // column is in, never what it is; it is kept only as a weak money signal
+  // (`hasCurrency` below) that the exclusions still override.
+  const norm = (s: string) => stripCurrency(s.toLowerCase().replace(/\s+/g, ' ')).trim();
   const commentsCol = headers.find(h => /komentar|pastab|comment|note/.test(norm(h.label)))?.col;
   // Does this sheet run an advance account at all? Decides what "Likutis"
   // means here - see the `advance_after` rule below.
@@ -1118,6 +1148,7 @@ export function suggestMapping(
 
   for (const h of headers) {
     const label = norm(h.label);
+    const hasCurrency = CURRENCY_TOKEN.test(h.label);
     let role: ColumnRole = 'ignore';
     const extra: Partial<ColumnMapping> = {};
 
@@ -1183,13 +1214,16 @@ export function suggestMapping(
       else if (/\bmėn\b|\bmen\b|month/.test(label)) extra.unit = 'mėn.';
     }
     else if (/klas|grup|class|group/.test(label)) role = 'ignore';
-    else if (/eur|suma|mokest|kaina|amount|fee|price/.test(label)) role = 'line_amount';
+    else if (/suma|mokest|kaina|amount|fee|price/.test(label)) role = 'line_amount';
+    // A bare currency word counts as money only when nothing in the heading
+    // says it is something else - a balance, a receipt or a comment.
+    else if (hasCurrency && !NOT_A_CHARGE.test(label)) role = 'line_amount';
 
     if (role === 'line_amount' || role === 'line_discount') {
       // The description is the heading with the rate and the currency taken
       // off: "Pietūs 4.80  Eur." becomes "Pietūs".
-      extra.description = h.label
-        .replace(/[-\u2013]?\s*\d+(?:[.,]\d{1,2})?\s*(eur|€|eurų|euru)\.?/gi, '')
+      extra.description = stripCurrency(h.label
+        .replace(/[-\u2013]?\s*\d+(?:[.,]\d{1,2})?\s*(eur|€|eurų|euru)\.?/gi, ''))
         .replace(/\s{2,}/g, ' ')
         .trim() || h.label.trim();
       // ⚠️ A rate read out of the heading is safe even when it is wrong:
@@ -1255,7 +1289,7 @@ export function suggestMapping(
       if (filled >= 2 && numeric / filled >= 0.8) {
         columns[h.col] = {
           role: 'line_amount',
-          description: h.label.replace(/\s{2,}/g, ' ').trim(),
+          description: stripCurrency(h.label).replace(/\s{2,}/g, ' ').trim() || h.label.trim(),
           ...(commentsCol && /kita|other|papildom|extra/.test(label)
             ? { descriptionFrom: commentsCol }
             : {}),
