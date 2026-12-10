@@ -168,7 +168,8 @@ export default function PaymentLinkListPage() {
           <p className="hb-sub">{t.links.listSub}</p>
         </div>
         <div className="hb-actions hb-noprint">
-          <button type="button" className="hb-btn primary" onClick={() => window.print()} disabled={!rows?.length}>
+          <a className="hb-btn primary" href={`/merchant/tickets/scan?link=${shortId}`}>📷 {t.ticketCheck.openScanner}</a>
+          <button type="button" className="hb-btn" onClick={() => window.print()} disabled={!rows?.length}>
             {t.links.listPrint}
           </button>
         </div>

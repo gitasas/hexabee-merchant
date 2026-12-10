@@ -88,6 +88,9 @@ export default function TicketCheckPage() {
         {st.kind === 'ok' && <button className="hb-btn" onClick={undo}>{t.ticketCheck.undo}</button>}
         {st.kind === 'failed' && <button className="hb-btn primary" onClick={check}>↻</button>}
         {ticket?.payment_link_short_id && (
+          <a className="hb-btn primary" href={`/merchant/tickets/scan?link=${ticket.payment_link_short_id}`}>📷 {t.ticketCheck.openScanner}</a>
+        )}
+        {ticket?.payment_link_short_id && (
           <a className="hb-btn" href={`/merchant/payment-links/${ticket.payment_link_short_id}`}>{t.ticketCheck.list}</a>
         )}
       </div>

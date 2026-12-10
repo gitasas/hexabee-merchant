@@ -35,7 +35,15 @@ export async function POST(req: NextRequest) {
   const body = await req.json().catch(() => ({}));
   const code = cleanCode(body.code);
   if (!code) return NextResponse.json({ status: 'not_found' });
+  // The scanner is opened for one event; a valid ticket for another event of
+  // the same merchant must not be let in at this door, and is not marked.
+  const link = typeof body.link === 'string' && /^[A-Za-z0-9]{4,32}$/.test(body.link) ? body.link : null;
   try {
+    if (link) {
+      const t = await load(session.id, code);
+      if (!t) return NextResponse.json({ status: 'not_found' });
+      if (t.payment_link_short_id !== link) return NextResponse.json({ status: 'other_event', ticket: t });
+    }
     const marked = await query<{ checked_in_at: string }>(
       `UPDATE merchant_tickets SET checked_in_at = NOW(), checked_in_by = $3
         WHERE code = $1 AND merchant_id = $2 AND checked_in_at IS NULL RETURNING checked_in_at`,
