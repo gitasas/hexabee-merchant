@@ -11,6 +11,7 @@ type Buyer = {
   buyer_email: string | null;
   buyer_phone: string | null;
   quantity: number;
+  checked_in?: number;
   amount: number | null;
   currency: string;
   reference: string | null;
@@ -150,6 +151,7 @@ export default function PaymentLinkListPage() {
   }, [shortId]);
 
   const tickets = (rows ?? []).reduce((n, r) => n + (r.quantity || 1), 0);
+  const arrived = (rows ?? []).reduce((n, r) => n + (r.checked_in || 0), 0);
   const event = rows?.find(r => r.reference)?.reference ?? null;
   const money = (v: number | null, c: string) =>
     v == null ? '-' : new Intl.NumberFormat(t.locale, { style: 'currency', currency: c }).format(v);
@@ -184,6 +186,7 @@ export default function PaymentLinkListPage() {
         ) : (
           <>
             <p style={{ marginTop: 0, fontWeight: 600 }}>{t.links.listTotal(rows.length, tickets)}</p>
+            {arrived > 0 && <p style={{ marginTop: -6, color: '#17692f', fontWeight: 600 }}>{t.links.listArrived(arrived, tickets)}</p>}
             <div className="hb-table-wrap">
               <table className="hb-table">
                 <thead>
@@ -206,7 +209,7 @@ export default function PaymentLinkListPage() {
                         {r.buyer_phone && <div><a href={`tel:${r.buyer_phone}`}>{r.buyer_phone}</a></div>}
                         {!r.buyer_email && !r.buyer_phone && '-'}
                       </td>
-                      <td data-label={t.links.listThQty} className="hb-num">{r.quantity}</td>
+                      <td data-label={t.links.listThQty} className="hb-num">{r.quantity}{r.checked_in ? <div style={{ fontSize: 12, color: '#17692f' }}>{t.links.listArrivedRow(r.checked_in)}</div> : null}</td>
                       <td data-label={t.links.listThAmount} className="hb-num">{money(r.amount, r.currency)}</td>
                       <td data-label={t.links.listThWhen}>{when(r.created_at)}</td>
                     </tr>

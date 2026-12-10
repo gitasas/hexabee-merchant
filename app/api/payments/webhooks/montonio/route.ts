@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server';
+import { NextRequest, NextResponse, after } from 'next/server';
 import { decodeJwt, jwtVerify } from 'jose';
 import { query, queryOne } from '@/lib/db';
 
@@ -250,6 +250,19 @@ async function handleOrderToken(orderToken: string) {
       }
       await countPaymentLinkUse(row.payment_link_short_id, count);
       await rememberTicketBuyer(row.merchant_id, ref);
+      // Tickets: create them and email the PDF. After the response, so a
+      // slow render never delays Montonio's acknowledgement; best-effort, the
+      // receipt page creates and offers the same tickets if this fails.
+      if (count >= 1) {
+        after(async () => {
+          try {
+            const { sendTicketsEmail } = await import('@/lib/ticket-mail');
+            await sendTicketsEmail(ref);
+          } catch (err) {
+            console.warn('[Montonio webhook] ticket email failed', String(err));
+          }
+        });
+      }
     }
 
     // POS v2: settle the till's request, so the counter screen turns into

@@ -39,14 +39,24 @@ export async function middleware(req: NextRequest) {
   ) {
     const token = req.cookies.get('merchant_session')?.value;
 
+    // A ticket QR scanned while signed out: remember it, so signing in lands
+    // back on the check instead of the dashboard (lib/return-to.ts).
+    const toLogin = () => {
+      const res = NextResponse.redirect(new URL('/merchant/login', req.url));
+      if (/^\/merchant\/tickets\/check\/[A-Za-z0-9-]{8,40}$/.test(pathname)) {
+        res.cookies.set('hb_return_to', pathname, { path: '/', maxAge: 900, sameSite: 'lax' });
+      }
+      return res;
+    };
+
     if (!token) {
-      return NextResponse.redirect(new URL('/merchant/login', req.url));
+      return toLogin();
     }
 
     try {
       await jwtVerify(token, SECRET);
     } catch {
-      return NextResponse.redirect(new URL('/merchant/login', req.url));
+      return toLogin();
     }
   }
 

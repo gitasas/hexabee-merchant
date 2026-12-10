@@ -40,8 +40,23 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ sho
       if (!/buyer_(email|phone)/.test(String(err))) throw err;
       rows = await query<Row>(sql(false), [session.id, shortId]);
     }
+    // Door check-ins per payment (merchant_tickets). Separate and optional: a
+    // missing table costs the column, never the list.
+    const arrived = new Map<string, number>();
+    try {
+      const c = await query<{ payment_id: string; n: string }>(
+        `SELECT payment_id, COUNT(*) FILTER (WHERE checked_in_at IS NOT NULL) AS n
+           FROM merchant_tickets WHERE merchant_id = $1 AND payment_link_short_id = $2
+          GROUP BY payment_id`,
+        [session.id, shortId]
+      );
+      for (const x of c) arrived.set(x.payment_id, Number(x.n));
+    } catch (err) {
+      console.warn('[payment-link list] check-ins unreadable', String(err));
+    }
     return NextResponse.json({
       rows: rows.map(r => ({
+        checked_in: arrived.get(r.id) ?? 0,
         id: r.id,
         buyer_name: r.buyer_name,
         buyer_email: r.buyer_email ?? null,

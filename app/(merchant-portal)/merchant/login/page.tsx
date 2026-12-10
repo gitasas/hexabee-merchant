@@ -4,6 +4,15 @@ import { useState, useEffect } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
 import { useLang, LangToggle } from '../../i18n';
+import { RETURN_COOKIE, safeReturnTo } from '@/lib/return-to';
+
+/** The ticket check the organiser was on before signing in, if any; cleared on read. */
+function takeReturnTo(): string {
+  const m = document.cookie.match(new RegExp(`(?:^|; )${RETURN_COOKIE}=([^;]*)`));
+  const to = safeReturnTo(m?.[1]);
+  if (m) document.cookie = `${RETURN_COOKIE}=; path=/; max-age=0`;
+  return to ?? '/merchant/dashboard';
+}
 
 function GoogleIcon() {
   return (
@@ -36,7 +45,7 @@ function LoginContent() {
 
     fetch('/api/merchant/profile')
       .then(r => {
-        if (r.ok) router.replace('/merchant/dashboard');
+        if (r.ok) router.replace(takeReturnTo());
         else setChecking(false);
       })
       .catch(() => setChecking(false));
@@ -60,7 +69,7 @@ function LoginContent() {
       return;
     }
 
-    router.push('/merchant/dashboard');
+    router.push(takeReturnTo());
   }
 
   if (checking) return null;

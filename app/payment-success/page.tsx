@@ -435,6 +435,29 @@ function PaymentSuccessContent() {
               )}
             </div>
 
+            {/* Tickets: the PDFs, made on request from merchant_tickets. */}
+            {isPaid && ticketQty > 0 && paymentId && (
+              <div style={{ marginBottom: 12 }}>
+                <a
+                  href={`/api/payment/tickets/${paymentId}?layout=phone`}
+                  target="_blank"
+                  rel="noopener"
+                  style={{ display: 'block', textAlign: 'center', padding: '14px', borderRadius: 12, background: '#1a1a2e', color: '#fff', fontWeight: 700, fontSize: 15, textDecoration: 'none' }}
+                >
+                  🎟 {t.successPage.ticketsPhone(ticketQty)}
+                </a>
+                <a
+                  href={`/api/payment/tickets/${paymentId}?layout=print`}
+                  target="_blank"
+                  rel="noopener"
+                  style={{ display: 'block', textAlign: 'center', padding: '10px', marginTop: 8, borderRadius: 12, border: '1px solid #ddd', color: '#333', fontWeight: 600, fontSize: 14, textDecoration: 'none' }}
+                >
+                  {t.successPage.ticketsPrint}
+                </a>
+                <p style={{ margin: '8px 0 0', fontSize: 13, color: '#666', lineHeight: 1.5, textAlign: 'center' }}>{t.successPage.ticketsNote}</p>
+              </div>
+            )}
+
             {/* A receipt exists only for a payment that happened. */}
             {isPaid && (
               <button

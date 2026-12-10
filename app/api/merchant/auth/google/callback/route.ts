@@ -1,3 +1,4 @@
+import { RETURN_COOKIE, safeReturnTo } from '@/lib/return-to';
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
 import { query, queryOne } from '@/lib/db';
@@ -126,7 +127,9 @@ export async function GET(req: NextRequest) {
       userId: merchant.user_id,
       role: parseRole(merchant.role) ?? 'owner',
     });
-    const res = NextResponse.redirect(`${appUrl}/merchant/dashboard`);
+    const returnTo = safeReturnTo(req.cookies.get(RETURN_COOKIE)?.value);
+    const res = NextResponse.redirect(`${appUrl}${returnTo ?? '/merchant/dashboard'}`);
+    if (returnTo) res.cookies.set(RETURN_COOKIE, '', { path: '/', maxAge: 0 });
     res.cookies.set(sessionCookieOptions(token));
     res.cookies.delete(STATE_COOKIE);
     return res;
