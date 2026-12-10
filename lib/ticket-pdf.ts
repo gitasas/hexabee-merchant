@@ -84,7 +84,7 @@ function coverImage(c: Ctx, x: number, y: number, w: number, h: number, r: numbe
     doc.rect(x, y, w, h, null);
     doc.clip();
     doc.discardPath();
-    doc.addImage(img.data, img.fmt, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, undefined, 'FAST');
+    doc.addImage(img.data, img.fmt, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh, 'event-picture', 'FAST');
     doc.restoreGraphicsState();
   }
   doc.restoreGraphicsState();
@@ -172,7 +172,7 @@ function phoneTicket(c: Ctx, t: TicketBundle['tickets'][number]) {
   doc.circle(X + W, ty, 3.5, 'F');
 
   const qs = 36;
-  doc.addImage(c.qr.get(t.code)!, 'PNG', L - 1, ty + 5, qs, qs);
+  doc.addImage(c.qr.get(t.code)!, 'PNG', L - 1, ty + 5, qs, qs, `qr-${t.code}`, 'FAST');
   const tx = L + qs + 5;
   label(c, s.ticket, tx, ty + 11);
   doc.setFont(FONT, 'bold');
@@ -242,7 +242,7 @@ function printTicket(c: Ctx, t: TicketBundle['tickets'][number], X: number, Y: n
   doc.setTextColor(26, 26, 46);
   doc.text(`${t.seq} / ${t.total}`, cx, Y + 19, { align: 'center' });
   const qs = 32;
-  doc.addImage(c.qr.get(t.code)!, 'PNG', cx - qs / 2, Y + 23, qs, qs);
+  doc.addImage(c.qr.get(t.code)!, 'PNG', cx - qs / 2, Y + 23, qs, qs, `qr-${t.code}`, 'FAST');
   doc.setFont(FONT, 'normal');
   doc.setFontSize(7.5);
   doc.text(displayCode(t.code), cx, Y + 60, { align: 'center' });
@@ -259,8 +259,8 @@ export async function renderTicketsPdf(b: TicketBundle, layout: TicketLayout): P
     import('./pdf-font'),
   ]);
   const doc = layout === 'phone'
-    ? new jsPDF({ unit: 'mm', format: [PW, PH], orientation: 'portrait' })
-    : new jsPDF({ unit: 'mm', format: 'a4' });
+    ? new jsPDF({ unit: 'mm', format: [PW, PH], orientation: 'portrait', compress: true })
+    : new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   doc.addFileToVFS('NotoSans-Regular.ttf', NOTO_SANS_REGULAR_BASE64);
   doc.addFont('NotoSans-Regular.ttf', FONT, 'normal');
   doc.addFileToVFS('NotoSans-Bold.ttf', NOTO_SANS_BOLD_BASE64);
@@ -269,7 +269,7 @@ export async function renderTicketsPdf(b: TicketBundle, layout: TicketLayout): P
 
   const qr = new Map<string, string>();
   for (const t of b.tickets) {
-    qr.set(t.code, await QRCode.toDataURL(ticketCheckUrl(t.code), { margin: 1, width: 480, errorCorrectionLevel: 'M' }));
+    qr.set(t.code, await QRCode.toDataURL(ticketCheckUrl(t.code), { margin: 1, width: 300, errorCorrectionLevel: 'M', color: { dark: '#111111', light: '#ffffff' } }));
   }
   let img: Ctx['img'] = null;
   if (b.image) {
