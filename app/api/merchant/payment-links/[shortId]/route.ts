@@ -10,6 +10,8 @@ import { query } from '@/lib/db';
 type Row = {
   id: string;
   buyer_name: string | null;
+  buyer_email?: string | null;
+  buyer_phone?: string | null;
   quantity: number | null;
   amount: string | null;
   currency: string | null;
@@ -24,17 +26,26 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ sho
   if (!/^[A-Za-z0-9]{4,32}$/.test(shortId)) return NextResponse.json({ rows: [] });
 
   try {
-    const rows = await query<Row>(
-      `SELECT id, buyer_name, quantity, amount, currency, reference, created_at
+    const sql = (contact: boolean) =>
+      `SELECT id, buyer_name, ${contact ? 'buyer_email, buyer_phone,' : ''} quantity, amount, currency, reference, created_at
          FROM merchant_payments
         WHERE merchant_id = $1 AND payment_link_short_id = $2 AND status = 'paid'
-        ORDER BY LOWER(COALESCE(buyer_name, '')), created_at`,
-      [session.id, shortId]
-    );
+        ORDER BY LOWER(COALESCE(buyer_name, '')), created_at`;
+    // Email and phone arrived a deploy later; a missing column costs those two
+    // columns, not the list.
+    let rows: Row[];
+    try {
+      rows = await query<Row>(sql(true), [session.id, shortId]);
+    } catch (err) {
+      if (!/buyer_(email|phone)/.test(String(err))) throw err;
+      rows = await query<Row>(sql(false), [session.id, shortId]);
+    }
     return NextResponse.json({
       rows: rows.map(r => ({
         id: r.id,
         buyer_name: r.buyer_name,
+        buyer_email: r.buyer_email ?? null,
+        buyer_phone: r.buyer_phone ?? null,
         quantity: r.quantity ?? 1,
         amount: r.amount != null ? Number(r.amount) : null,
         currency: r.currency ?? 'EUR',

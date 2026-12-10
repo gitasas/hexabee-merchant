@@ -7,6 +7,8 @@ import { useLang } from '../../../../i18n';
 type Buyer = {
   id: string;
   buyer_name: string | null;
+  buyer_email: string | null;
+  buyer_phone: string | null;
   quantity: number;
   amount: number | null;
   currency: string;
@@ -74,6 +76,7 @@ export default function PaymentLinkListPage() {
                   <tr>
                     <th>{t.links.listThCheck}</th>
                     <th>{t.links.listThName}</th>
+                    <th>{t.links.listThContact}</th>
                     <th>{t.links.listThQty}</th>
                     <th>{t.links.listThAmount}</th>
                     <th>{t.links.listThWhen}</th>
@@ -84,6 +87,11 @@ export default function PaymentLinkListPage() {
                     <tr key={r.id}>
                       <td data-label={t.links.listThCheck}><input type="checkbox" aria-label={t.links.listThCheck} /></td>
                       <td data-label={t.links.listThName}>{r.buyer_name || t.links.listNoName}</td>
+                      <td data-label={t.links.listThContact}>
+                        {r.buyer_email && <div><a href={`mailto:${r.buyer_email}`}>{r.buyer_email}</a></div>}
+                        {r.buyer_phone && <div><a href={`tel:${r.buyer_phone}`}>{r.buyer_phone}</a></div>}
+                        {!r.buyer_email && !r.buyer_phone && '-'}
+                      </td>
                       <td data-label={t.links.listThQty} className="hb-num">{r.quantity}</td>
                       <td data-label={t.links.listThAmount} className="hb-num">{money(r.amount, r.currency)}</td>
                       <td data-label={t.links.listThWhen}>{when(r.created_at)}</td>

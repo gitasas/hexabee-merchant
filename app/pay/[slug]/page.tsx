@@ -67,6 +67,8 @@ async function createPaymentSession(opts: {
   adminInvoiceId?: string | null;
   quantity?: number;
   buyerName?: string;
+  buyerEmail?: string;
+  buyerPhone?: string;
 }) {
   // ESTO before the rail: it is the same call whichever rail the merchant is
   // on, and it never carries a fee.
@@ -108,7 +110,7 @@ async function createPaymentSession(opts: {
         ...(opts.paymentLinkShortId ? { payment_link_short_id: opts.paymentLinkShortId } : {}),
         // Tickets. The route multiplies the link's own price; these only say
         // how many and for whom.
-        ...(opts.quantity ? { quantity: opts.quantity, buyer_name: opts.buyerName ?? '' } : {}),
+        ...(opts.quantity ? { quantity: opts.quantity, buyer_name: opts.buyerName ?? '', buyer_email: opts.buyerEmail ?? '', buyer_phone: opts.buyerPhone ?? '' } : {}),
       }),
     });
   }
@@ -368,6 +370,8 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   ));
   const [quantity, setQuantity] = useState(1);
   const [buyerName, setBuyerName] = useState('');
+  const [buyerEmail, setBuyerEmail] = useState('');
+  const [buyerPhone, setBuyerPhone] = useState('');
 
   const effectiveAmount = isOpenAmount
     ? (manualAmount.trim().replace(',', '.') || null)
@@ -415,6 +419,9 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   async function handlePay(methodId: string) {
     if (!effectiveAmount) return;
     if (sellsTickets && buyerName.trim().length < 2) { setError(t.checkout.buyerNameMissing); return; }
+    // Same shape checks as the route, so the payer hears it before the bank.
+    if (sellsTickets && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail.trim())) { setError(t.checkout.buyerEmailMissing); return; }
+    if (sellsTickets && !/^\+?\d{6,15}$/.test(buyerPhone.replace(/[\s()-]/g, ''))) { setError(t.checkout.buyerPhoneMissing); return; }
     setError(null);
     setLoading(methodId);
     try {
@@ -427,13 +434,15 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         reference: effectiveReference,
         email: 'payer@hexabee.com',
         paymentLinkShortId: payLink.short_id,  // for webhook → increment
-        ...(sellsTickets ? { quantity, buyerName: buyerName.trim() } : {}),
+        ...(sellsTickets ? { quantity, buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(), buyerPhone: buyerPhone.trim() } : {}),
       });
       const data = await res.json();
       if (!res.ok || !data.payment_url) {
         setError(
           data.error === 'not_enough_left' ? t.checkout.notEnoughLeft(Number(data.remaining) || 0)
           : data.error === 'buyer_name_required' ? t.checkout.buyerNameMissing
+          : data.error === 'buyer_email_required' ? t.checkout.buyerEmailMissing
+          : data.error === 'buyer_phone_required' ? t.checkout.buyerPhoneMissing
           : data.error === 'link_unavailable' ? t.checkout.linkClosed
           : t.sessionError
         );
@@ -502,6 +511,22 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
                 value={buyerName} onChange={e => setBuyerName(e.target.value)}
               />
               <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>{t.checkout.buyerNameHint}</span>
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.buyerEmail}</span>
+              <input
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                type="email" autoComplete="email" maxLength={320}
+                value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.buyerPhone}</span>
+              <input
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                type="tel" autoComplete="tel" maxLength={40}
+                value={buyerPhone} onChange={e => setBuyerPhone(e.target.value)}
+              />
             </label>
           </div>
         )}

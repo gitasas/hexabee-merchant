@@ -118,6 +118,34 @@ async function resolveSecret(orderToken: string): Promise<string | null> {
  * Best-effort by design: a counter that failed to move must not turn a settled
  * payment into a webhook Montonio keeps retrying.
  */
+/**
+ * A ticket buyer goes into the merchant's contacts the way an invoiced
+ * customer does (2026-12-10) - but only once they have paid, and with
+ * `from_payer`, so the backend fills blanks and never overwrites a contact
+ * the merchant typed. Best-effort: never fails the webhook.
+ */
+async function rememberTicketBuyer(merchantId: string, paymentId: string): Promise<void> {
+  const base = (process.env.ADMIN_API_BASE_URL || '').replace(/\/$/, '');
+  const token = process.env.INTERNAL_SERVICE_TOKEN;
+  if (!base || !token) return;
+  try {
+    const b = await queryOne<{ buyer_name: string | null; buyer_email: string | null; buyer_phone: string | null }>(
+      'SELECT buyer_name, buyer_email, buyer_phone FROM merchant_payments WHERE id = $1', [paymentId]
+    );
+    if (!b?.buyer_name || (!b.buyer_email && !b.buyer_phone)) return;
+    await fetch(`${base}/api/plugin/merchant-payers/remember`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Internal-Token': token },
+      body: JSON.stringify({
+        merchant_id: merchantId, name: b.buyer_name,
+        email: b.buyer_email, phone: b.buyer_phone, from_payer: true,
+      }),
+    });
+  } catch (err) {
+    console.warn('[Montonio webhook] could not remember ticket buyer', String(err));
+  }
+}
+
 async function countPaymentLinkUse(shortId: string, count = 1): Promise<void> {
   const base = (process.env.ADMIN_API_BASE_URL || '').replace(/\/$/, '');
   const token = process.env.INTERNAL_SERVICE_TOKEN;
@@ -221,6 +249,7 @@ async function handleOrderToken(orderToken: string) {
         console.warn('[Montonio webhook] quantity unreadable, counting 1', String(err));
       }
       await countPaymentLinkUse(row.payment_link_short_id, count);
+      await rememberTicketBuyer(row.merchant_id, ref);
     }
 
     // POS v2: settle the till's request, so the counter screen turns into

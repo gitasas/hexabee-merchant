@@ -247,7 +247,7 @@ export async function POST(req: NextRequest) {
     // what the payer owes is price x quantity - computed HERE from the link,
     // never taken from the browser. The same read closes an older gap: a
     // fixed-amount link used to charge whatever amount the browser sent.
-    let ticket: { quantity: number; buyerName: string; purpose: string; reference: string | null } | null = null;
+    let ticket: { quantity: number; buyerName: string; buyerEmail: string; buyerPhone: string; purpose: string; reference: string | null } | null = null;
     let linkAmount: number | null = null;
     const linkId = !notice && typeof payment_link_short_id === 'string' ? payment_link_short_id.trim() : '';
     if (linkId) {
@@ -275,11 +275,22 @@ export async function POST(req: NextRequest) {
           if (buyerName.length < 2) {
             return NextResponse.json({ error: 'buyer_name_required' }, { status: 400 });
           }
+          // Email and phone (2026-12-10): how the organiser reaches a ticket
+          // holder, and where the ticket can be sent later. Checked for shape
+          // only - the bank authenticates the payer, not us.
+          const buyerEmail = typeof body.buyer_email === 'string' ? body.buyer_email.trim().toLowerCase().slice(0, 320) : '';
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(buyerEmail)) {
+            return NextResponse.json({ error: 'buyer_email_required' }, { status: 400 });
+          }
+          const buyerPhone = typeof body.buyer_phone === 'string' ? body.buyer_phone.replace(/[\s()-]/g, '').slice(0, 40) : '';
+          if (!/^\+?\d{6,15}$/.test(buyerPhone)) {
+            return NextResponse.json({ error: 'buyer_phone_required' }, { status: 400 });
+          }
           linkAmount = (link.amount_minor * quantity) / 100;
           const label = (link.reference ?? '').trim();
           // What the merchant's bank statement shows: event, who, how many.
           const purpose = [label, buyerName, `${quantity} vnt.`].filter(Boolean).join(', ').slice(0, 140);
-          ticket = { quantity, buyerName, purpose, reference: label || null };
+          ticket = { quantity, buyerName, buyerEmail, buyerPhone, purpose, reference: label || null };
         }
       }
     }
@@ -465,6 +476,16 @@ export async function POST(req: NextRequest) {
           `UPDATE merchant_payments SET quantity = $2, buyer_name = $3, payment_description = $4 WHERE id = $1`,
           [paymentId, ticket.quantity, ticket.buyerName, ticket.purpose]
         );
+        // Email and phone on their own statement: a backend deploy that has
+        // not added these columns yet must not cost the name and the count.
+        try {
+          await query(
+            `UPDATE merchant_payments SET buyer_email = $2, buyer_phone = $3 WHERE id = $1`,
+            [paymentId, ticket.buyerEmail, ticket.buyerPhone]
+          );
+        } catch (err) {
+          console.error('[montonio] could not record ticket contact', String(err));
+        }
       } catch (err) {
         console.error('[montonio] could not record ticket details', String(err));
       }
