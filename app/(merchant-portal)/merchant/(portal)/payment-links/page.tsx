@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useLang } from '../../../i18n';
 import { isOnboardingComplete } from '@/lib/onboarding';
+import { shrinkEventImage } from '@/lib/event-image';
 
 type PaymentLink = {
   id: string;
@@ -20,6 +21,9 @@ type PaymentLink = {
   fee_mode?: string | null;   // 'merchant' | 'payer' | null on links made before the choice existed
   allow_quantity?: boolean;   // tickets: several per payment; used_count then counts tickets
   max_per_order?: number | null;
+  event_starts_at?: string | null;
+  event_venue?: string | null;
+  has_image?: boolean;
 };
 
 // Only the currencies of the countries HexaBee can actually take a payment in:
@@ -99,6 +103,9 @@ export default function PaymentLinksPage() {
   const [fFeeMode, setFFeeMode] = useState<'merchant' | 'payer'>('merchant');
   const [fTickets, setFTickets] = useState(false);
   const [fMaxPerOrder, setFMaxPerOrder] = useState('10');
+  const [fEventAt, setFEventAt] = useState('');
+  const [fVenue, setFVenue] = useState('');
+  const [fImage, setFImage] = useState<{ content_type: string; data_b64: string; preview: string } | null>(null);
 
   useEffect(() => {
     fetch('/api/merchant/profile')
@@ -164,6 +171,9 @@ export default function PaymentLinksPage() {
     setFFeeMode('merchant');
     setFTickets(false);
     setFMaxPerOrder('10');
+    setFEventAt('');
+    setFVenue('');
+    setFImage(null);
     setFormError(null);
     setCreatedLink(null);
   }
@@ -207,6 +217,8 @@ export default function PaymentLinksPage() {
         body.allow_quantity = true;
         const mpo = parseInt(fMaxPerOrder, 10);
         body.max_per_order = !isNaN(mpo) && mpo >= 1 ? Math.min(mpo, 100) : 10;
+        if (fEventAt) body.event_starts_at = new Date(fEventAt).toISOString();
+        if (fVenue.trim()) body.event_venue = fVenue.trim();
       }
       if (fMaxUses.trim()) {
         const mu = parseInt(fMaxUses, 10);
@@ -222,6 +234,19 @@ export default function PaymentLinksPage() {
       if (!res.ok) {
         setFormError(data.detail || data.error || t.links.errCreateFailed);
         return;
+      }
+      // The picture goes up after the link exists, because it is stored
+      // against the link. A failed upload costs the picture, never the link:
+      // it can be added later on the attendee page.
+      if (fImage && data.allow_quantity) {
+        try {
+          const up = await fetch(`/api/admin/payment-links/${data.id}/image`, {
+            method: 'PUT', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ content_type: fImage.content_type, data_b64: fImage.data_b64 }),
+          });
+          if (up.ok) data.has_image = true;
+          else showToast(t.links.eventImageFailed);
+        } catch { showToast(t.links.eventImageFailed); }
       }
       setCreatedLink(data);
       setLinks(prev => [data, ...prev]);
@@ -413,11 +438,39 @@ export default function PaymentLinksPage() {
                 </label>
                 <p className="hb-note">{t.links.sellTicketsSub}</p>
                 {fTickets && (
-                  <label className="hb-field">
-                    {t.links.maxPerOrder}
-                    <input className="hb-input" type="number" min="1" max="100" step="1"
-                      value={fMaxPerOrder} onChange={e => setFMaxPerOrder(e.target.value)} />
-                  </label>
+                  <>
+                    <label className="hb-field">
+                      {t.links.maxPerOrder}
+                      <input className="hb-input" type="number" min="1" max="100" step="1"
+                        value={fMaxPerOrder} onChange={e => setFMaxPerOrder(e.target.value)} />
+                    </label>
+                    <div className="hb-grid-2">
+                      <label className="hb-field">
+                        <span>{t.links.eventDate} <span className="hb-optional">{t.common.optional}</span></span>
+                        <input className="hb-input" type="datetime-local" value={fEventAt} onChange={e => setFEventAt(e.target.value)} />
+                      </label>
+                      <label className="hb-field">
+                        <span>{t.links.eventVenue} <span className="hb-optional">{t.common.optional}</span></span>
+                        <input className="hb-input" type="text" maxLength={200} placeholder={t.links.eventVenuePlaceholder}
+                          value={fVenue} onChange={e => setFVenue(e.target.value)} />
+                      </label>
+                    </div>
+                    <label className="hb-field">
+                      <span>{t.links.eventImage} <span className="hb-optional">{t.common.optional}</span></span>
+                      <input type="file" accept="image/jpeg,image/png,image/webp"
+                        onChange={async e => {
+                          const f = e.target.files?.[0];
+                          if (!f) { setFImage(null); return; }
+                          try { setFImage(await shrinkEventImage(f)); }
+                          catch { setFImage(null); showToast(t.links.eventImageFailed); }
+                        }} />
+                      <span className="hb-note">{t.links.eventImageHint}</span>
+                    </label>
+                    {fImage && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={fImage.preview} alt="" style={{ maxWidth: 320, maxHeight: 180, objectFit: 'cover', borderRadius: 10, display: 'block' }} />
+                    )}
+                  </>
                 )}
               </div>
             )}

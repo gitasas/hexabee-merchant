@@ -96,7 +96,7 @@ function formatDate(timestamp: number, locale = 'en-GB') {
 
 function PaymentSuccessContent() {
   const searchParams = useSearchParams();
-  const { t } = usePayLang();
+  const { t, lang } = usePayLang();
   const sessionId = searchParams.get('session_id');
   // Payments that did not go through Stripe arrive with our own payment id. Same
   // page, same receipt - the payer should not get a different experience because
@@ -105,6 +105,12 @@ function PaymentSuccessContent() {
   const [session, setSession] = useState<SessionData | null>(null);
   // Tickets bought through a quantity payment link; 0 for everything else.
   const ticketQty = Number(session?.metadata?.ticket_quantity) || 0;
+  const eventWhen = (iso: string) => {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? '' : d.toLocaleString(lang === 'lt' ? 'lt-LT' : 'en-GB', {
+      year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
+    });
+  };
   const [loading, setLoading] = useState(true);
   // Still true while the provider's notification may yet arrive. Once the polls
   // are spent and the payment is still not paid, it did not happen.
@@ -269,6 +275,8 @@ function PaymentSuccessContent() {
         if (!hasFee) rows.push([t.receipt.ticketCount(ticketQty), String(ticketQty)]);
         if (session.metadata?.ticket_buyer) rows.push([t.receipt.ticketHolder, String(session.metadata.ticket_buyer)]);
         if (session.metadata?.reference) rows.push([t.receipt.ticketEvent, session.metadata.reference]);
+        if (session.metadata?.ticket_event_starts_at) rows.push([t.receipt.ticketWhen, eventWhen(String(session.metadata.ticket_event_starts_at))]);
+        if (session.metadata?.ticket_event_venue) rows.push([t.receipt.ticketWhere, String(session.metadata.ticket_event_venue)]);
       } else if (purpose) {
         rows.push([t.receipt.reference, purpose]);
         if (session.metadata?.reference) rows.push([t.receipt.invoiceNumber, session.metadata.reference]);
@@ -371,6 +379,11 @@ function PaymentSuccessContent() {
         {!loading && session && (
           <>
             {/* Summary */}
+            {ticketQty > 0 && session.metadata?.ticket_event_image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={String(session.metadata.ticket_event_image)} alt=""
+                style={{ width: '100%', maxHeight: 200, objectFit: 'cover', borderRadius: 12, display: 'block', marginBottom: 14 }} />
+            )}
             <div style={{ background: 'var(--bg)', borderRadius: 12, padding: '16px 18px', marginBottom: 20, display: 'flex', flexDirection: 'column', gap: 10, textAlign: 'left' }}>
               {ticketQty > 0 && (
                 <>
@@ -378,6 +391,12 @@ function PaymentSuccessContent() {
                     <Row label={t.successPage.ticketHolder} value={String(session.metadata.ticket_buyer)} highlight />
                   )}
                   {session.metadata?.reference && <Row label={t.successPage.ticketEvent} value={session.metadata.reference} />}
+                  {session.metadata?.ticket_event_starts_at && (
+                    <Row label={t.successPage.ticketWhen} value={eventWhen(String(session.metadata.ticket_event_starts_at))} />
+                  )}
+                  {session.metadata?.ticket_event_venue && (
+                    <Row label={t.successPage.ticketWhere} value={String(session.metadata.ticket_event_venue)} />
+                  )}
                   {!(session.payer_fee != null && session.payer_fee > 0) && (
                     <Row label={t.successPage.ticketCount(ticketQty)} value={String(ticketQty)} />
                   )}

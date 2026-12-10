@@ -110,15 +110,35 @@ export async function GET(
     // Tickets: the receipt IS the ticket, so it names the buyer and the count.
     // Own query - a missing column costs these lines, not the receipt.
     let tickets: { quantity: number; buyer_name: string | null } | null = null;
+    let eventInfo: { starts_at: string | null; venue: string | null; image_url: string | null } | null = null;
     try {
-      const tk = await queryOne<{ quantity: number | null; buyer_name: string | null; description: string | null }>(
-        `SELECT quantity, buyer_name, payment_description AS description
+      const tk = await queryOne<{ quantity: number | null; buyer_name: string | null; description: string | null; short_id: string | null }>(
+        `SELECT quantity, buyer_name, payment_description AS description, payment_link_short_id AS short_id
            FROM merchant_payments WHERE id = $1 AND quantity IS NOT NULL`,
         [paymentId]
       );
       if (tk?.quantity) {
         tickets = { quantity: tk.quantity, buyer_name: tk.buyer_name };
         paymentPurpose = tk.description?.trim() || paymentPurpose;
+        // The event's date, venue and picture. Read from the endpoint that
+        // answers whatever the link's status - a sold-out link still has
+        // tickets that must say when and where.
+        const base = (process.env.ADMIN_API_BASE_URL || '').replace(/\/$/, '');
+        if (tk.short_id && base) {
+          try {
+            const ev = await fetch(`${base}/api/plugin/payment-links/${encodeURIComponent(tk.short_id)}/event`, { cache: 'no-store' });
+            if (ev.ok) {
+              const e = await ev.json();
+              eventInfo = {
+                starts_at: e.event_starts_at ?? null,
+                venue: e.event_venue ?? null,
+                image_url: e.has_image ? `/api/pay/payment-link/${encodeURIComponent(tk.short_id)}/image` : null,
+              };
+            }
+          } catch (err) {
+            console.warn('[receipt] event lookup failed', String(err));
+          }
+        }
       }
     } catch (err) {
       console.warn('[receipt] ticket lookup failed', String(err));
@@ -151,6 +171,9 @@ export async function GET(
         // Set only for a ticket purchase through a quantity payment link.
         ticket_quantity: tickets?.quantity ?? null,
         ticket_buyer: tickets?.buyer_name ?? null,
+        ticket_event_starts_at: eventInfo?.starts_at ?? null,
+        ticket_event_venue: eventInfo?.venue ?? null,
+        ticket_event_image: eventInfo?.image_url ?? null,
         // Null unless this merchant's payments really carry it. The receipt then
         // shows it as the purpose and keeps the reference on its own line - the
         // payer's own accounting still needs to know which invoice was paid.

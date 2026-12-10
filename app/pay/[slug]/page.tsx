@@ -37,6 +37,9 @@ type PayLinkData = {
   allow_quantity?: boolean;      // tickets: several at the fixed price
   max_per_order?: number | null;
   remaining?: number | null;     // seats left, when the link has a limit
+  event_starts_at?: string | null;
+  event_venue?: string | null;
+  has_image?: boolean;
 };
 
 const EUR = new Intl.NumberFormat('en-GB', { style: 'currency', currency: 'EUR' });
@@ -345,8 +348,17 @@ function PosScreen({ merchant, slug }: { merchant: Merchant; slug: string }) {
 }
 
 // ── Payment Link checkout screen ──────────────────────────────────────────────
+/** "Saturday, 20 December 2026, 18:00" in the payer's language and time zone. */
+function formatEventDate(iso: string, lang: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
+  return d.toLocaleString(lang === 'lt' ? 'lt-LT' : 'en-GB', {
+    weekday: 'long', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
+}
+
 function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merchant: Merchant; slug: string }) {
-  const { t } = usePayLang();
+  const { t, lang } = usePayLang();
   const currencySymbol = CURRENCY_SYMBOLS[payLink.currency] ?? payLink.currency;
 
   const isOpenAmount = payLink.amount_minor === null;
@@ -493,6 +505,24 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
       <div style={s.card}>
         <PayLangToggle />
         <img src="/hexabee-logo.svg" alt="HexaBee" style={{ height: 80, display: 'block', margin: '0 auto 20px' }} />
+
+        {/* The event a ticket link sells: picture, name, when and where. */}
+        {sellsTickets && (payLink.has_image || payLink.event_starts_at || payLink.event_venue) && (
+          <div style={{ margin: '0 0 16px', textAlign: 'center' }}>
+            {payLink.has_image && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={`/api/pay/payment-link/${encodeURIComponent(payLink.short_id)}/image`} alt={payLink.reference ?? ''}
+                style={{ width: '100%', maxHeight: 220, objectFit: 'cover', borderRadius: 12, display: 'block', marginBottom: 12 }} />
+            )}
+            {payLink.reference && <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--text)' }}>{payLink.reference}</div>}
+            {payLink.event_starts_at && (
+              <div style={{ fontSize: 14, color: 'var(--muted)', marginTop: 4 }}>
+                {formatEventDate(payLink.event_starts_at, lang)}
+              </div>
+            )}
+            {payLink.event_venue && <div style={{ fontSize: 14, color: 'var(--muted)', marginTop: 2 }}>{payLink.event_venue}</div>}
+          </div>
+        )}
         <p style={s.subtitle}>{t.checkout.payment}</p>
 
         {/* Amount - fixed or open */}
