@@ -392,6 +392,11 @@ printable door list. Not a ticketing system: no per-ticket QR, no seats.
   `merchant_payments.quantity` to `increment?count=`. `remaining` is checked at
   order creation, not at payment, so two buyers at once can oversell slightly.
 - **One 0,49 EUR per payment, not per ticket** - Gytis, 2026-12-10.
+- **Name, email and phone are all required** (Gytis, 2026-12-10), checked for
+  shape in the route and the page. On the paid webhook the buyer is saved to
+  `merchant_payers` like an invoiced customer, but with `from_payer`: a public
+  form only fills blanks, skips an ambiguous name and never overwrites a
+  contact the merchant typed. Next step discussed: email the ticket itself.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
