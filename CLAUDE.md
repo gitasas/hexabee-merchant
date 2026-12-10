@@ -404,6 +404,13 @@ printable door list. Not a ticketing system: no per-ticket QR, no seats.
   mailbox domains are refused (hand-kept list). Never prefill these fields
   from the server by email - the page is public; the browser and
   `localStorage` (`hb_ticket_buyer`) prefill them instead.
+- **Event date, venue and picture** live on `payment_links` (`event_starts_at`,
+  `event_venue`, `event_image` BYTEA + `event_image_type`), set in the create
+  form and editable on the attendee page. The browser shrinks the picture to a
+  JPEG of at most 1600 px (`lib/event-image.ts`); the backend re-checks type by
+  magic bytes and caps it at 2 MB, because it is served on a public URL
+  (`/api/pay/payment-link/<short_id>/image`). `GET .../event` answers whatever
+  the link's status, so a sold-out link's receipts still show when and where.
 - Next step: a designed ticket PDF emailed to the buyer, with a QR.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
