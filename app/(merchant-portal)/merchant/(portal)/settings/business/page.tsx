@@ -23,6 +23,8 @@ type Letterhead = {
   invoice_number_format: string | null;
   invoice_seq_period: string | null;
   invoice_next_seq: number | null;
+  next_invoice_number?: string | null;
+  series_resets_monthly?: boolean;
   blockers: string[];
 };
 
@@ -94,6 +96,13 @@ export default function BusinessSettingsPage() {
   const [lh, setLh] = useState<Letterhead | null>(null);
   const [lhSaving, setLhSaving] = useState(false);
   const [lhMsg, setLhMsg] = useState<{ ok: boolean; text: Msg } | null>(null);
+  const [contAt, setContAt] = useState('');
+  const [contSaving, setContSaving] = useState(false);
+  const [contMsg, setContMsg] = useState<{ ok: boolean; text: Msg } | null>(null);
+  // Display-only, kept out of `lh.` so the issue-fields check does not read
+  // them as fields the letterhead save should carry.
+  const nextNo = lh?.next_invoice_number ?? null;
+  const resetsMonthly = lh?.series_resets_monthly !== false;
 
   /**
    * The preview of what a customer receives (2026-11-28). The URL carries a
@@ -217,6 +226,44 @@ export default function BusinessSettingsPage() {
       setLhSaving(false);
     }
   }
+
+  /** "This month continues at N" - its own action, never part of the
+   *  letterhead save, because the counter is the one thing here that cannot be
+   *  moved back. The backend allows forward only. */
+  async function continueSeries() {
+    const n = Number(contAt);
+    if (!Number.isInteger(n) || n < 1) return;
+    setContSaving(true);
+    setContMsg(null);
+    try {
+      const res = await fetch('/api/merchant/invoices/series-next', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ next_seq: n }), // series-next, not the letterhead
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        console.error('[settings/business] continue-at refused', res.status, d);
+        const code = d?.error;
+        setContMsg({ ok: false, text: (tt: Dict) =>
+          code === 'below_issued' ? tt.issue.letterhead.continueAtBelow
+          : code === 'taken' ? tt.issue.letterhead.continueAtTaken
+          : code === 'no_prefix' ? tt.issue.letterhead.continueAtNoPrefix
+          : tt.common.saveFailed });
+        return;
+      }
+      const num = String(d.next_invoice_number ?? '');
+      setLh(prev => (prev ? { ...prev, next_invoice_number: num } : prev));
+      setContAt('');
+      setContMsg({ ok: true, text: (tt: Dict) => tt.issue.letterhead.continueAtDone(num) });
+    } catch (err) {
+      console.error('[settings/business] continue-at threw', String(err));
+      setContMsg({ ok: false, text: (tt: Dict) => tt.common.networkError });
+    } finally {
+      setContSaving(false);
+    }
+  }
+
 
   useEffect(() => {
     fetch('/api/merchant/invoices/render-pdfs')
@@ -474,6 +521,28 @@ export default function BusinessSettingsPage() {
                        onChange={e => setLh({ ...lh, invoice_number_format: e.target.value })} />
                 <span className="hb-optional">{t.issue.letterhead.formatNote}</span>
               </label>
+            </div>
+
+            {nextNo && (
+              <p className="hb-optional" style={{ margin: '4px 0 0' }}>
+                {t.issue.letterhead.nextNumber(nextNo)}
+              </p>
+            )}
+            <div className="hb-field">
+              <span>{t.issue.letterhead.continueAt}</span>
+              <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <input className="hb-input" type="number" min={1} step={1} inputMode="numeric"
+                       style={{ maxWidth: 140 }} value={contAt}
+                       onChange={e => setContAt(e.target.value)} />
+                <button className={`hb-btn ${contAt ? 'primary' : ''}`} type="button"
+                        disabled={contSaving || !contAt} onClick={continueSeries}>
+                  {contSaving ? t.settings.saving : t.issue.letterhead.continueAtBtn}
+                </button>
+              </div>
+              <span className="hb-optional">
+                {resetsMonthly ? t.issue.letterhead.continueAtNote : t.issue.letterhead.continueAtNoteYear}
+              </span>
+              {contMsg && <p className={`hb-msg ${contMsg.ok ? 'ok' : 'err'}`}>{contMsg.text(t)}</p>}
             </div>
 
             {/* No `isStaff` anywhere in this card since 2026-11-03: these are
