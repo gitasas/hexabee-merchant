@@ -423,7 +423,13 @@ printable door list. Each ticket has its own QR (below); no seats.
   twice. The QR opens `/merchant/tickets/check/<code>`: needs the organiser's
   session, marks the ticket once, says "already used at HH:MM" after, has an
   undo. Signed-out scan -> login -> back to the check (`hb_return_to` cookie,
-  only that path honoured). ⚠️ Pass `'FAST'` to every `addImage`: uncompressed
+  only that path honoured). **The door scanner** is
+  `/merchant/tickets/scan?link=<short_id>` ("Tikrinti bilietus" on the
+  attendee page): camera stays on, BarcodeDetector where the browser has it
+  and `jsqr` otherwise (iPhone Safari has none), a 4-second guard so the same
+  QR held in view does not turn green into "already used", and a field for
+  typing the code. With `link` the API refuses (and does not mark) a ticket
+  for another event. ⚠️ Pass `'FAST'` to every `addImage`: uncompressed
   QR PNGs made a 4-ticket PDF 2.8 MB instead of 120 kB.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
