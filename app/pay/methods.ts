@@ -220,7 +220,7 @@ export const ESTO_MERCHANT_FEE_EUR = 0.49;
 
 export const ESTO_METHOD: PayMethod = {
   id: 'esto', name: 'Pay in instalments or later', icon: '🗓️',
-  description: 'With ESTO: 3 equal instalments at no extra cost, or within 30 days - no extra fees if paid on time', fee: '', type: 'esto',
+  description: 'With ESTO: 3 equal instalments or within 30 days - no extra fees if you pay on time', fee: '', type: 'esto',
 };
 
 export function withEsto(methods: PayMethod[], currency: string, enabled: string[] | null | undefined): PayMethod[] {
