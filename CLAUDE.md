@@ -382,7 +382,7 @@ A fixed-price payment link on the **Montonio rail** can sell several at once
 (`payment_links.allow_quantity`, `max_per_order`). The payer picks how many and
 types their name; the receipt shows name, event and count and **is the ticket**;
 the portal's "Dalyviai" page (`/merchant/payment-links/<short_id>`) is the
-printable door list. Not a ticketing system: no per-ticket QR, no seats.
+printable door list. Each ticket has its own QR (below); no seats.
 
 - ⚠️ **`/api/payment/montonio` multiplies the link's OWN price**, re-read from
   cooperative-luck; the browser's amount is ignored. Since the same change a
@@ -411,7 +411,20 @@ printable door list. Not a ticketing system: no per-ticket QR, no seats.
   magic bytes and caps it at 2 MB, because it is served on a public URL
   (`/api/pay/payment-link/<short_id>/image`). `GET .../event` answers whatever
   the link's status, so a sold-out link's receipts still show when and where.
-- Next step: a designed ticket PDF emailed to the buyer, with a QR.
+- **Ticket PDFs and the door check (2026-12-10, staging).** One
+  `merchant_tickets` row per ticket, each with its own random 12-character
+  code (`lib/tickets.ts`, created lazily by `ensureTickets` from the webhook or
+  any viewer). `lib/ticket-pdf.ts` draws Gytis's two chosen designs: `phone`
+  (B, one per page) and `print` (A, three to an A4), served by
+  `/api/payment/tickets/<paymentId>?layout=`. The webhook emails the phone PDF
+  after the response (`after()`, `lib/ticket-mail.ts` -> backend
+  `POST /api/plugin/tickets/send`, which applies `REMINDER_ALLOWED_EMAILS`);
+  the first ticket's `emailed_at` is claimed first so a redelivery cannot mail
+  twice. The QR opens `/merchant/tickets/check/<code>`: needs the organiser's
+  session, marks the ticket once, says "already used at HH:MM" after, has an
+  undo. Signed-out scan -> login -> back to the check (`hb_return_to` cookie,
+  only that path honoured). ⚠️ Pass `'FAST'` to every `addImage`: uncompressed
+  QR PNGs made a 4-ticket PDF 2.8 MB instead of 120 kB.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
