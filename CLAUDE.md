@@ -376,7 +376,7 @@ the fee mode says payer), but it was built for Montonio, where it is the only
 way a counter payment can work at all. Fits €50+ tickets - €0.49 on a €3 coffee
 is 16 %.
 
-## Tickets on a payment link (2026-12-10, staging)
+## Tickets on a payment link (2026-12-10, production)
 
 A fixed-price payment link on the **Montonio rail** can sell several at once
 (`payment_links.allow_quantity`, `max_per_order`). The payer picks how many and
@@ -391,8 +391,7 @@ printable door list. Not a ticketing system: no per-ticket QR, no seats.
 - **`max_uses` counts tickets**, so it is the seat limit: the webhook passes
   `merchant_payments.quantity` to `increment?count=`. `remaining` is checked at
   order creation, not at payment, so two buyers at once can oversell slightly.
-- **One 0,49 EUR per payment, not per ticket** - assumed, not yet confirmed by
-  Gytis; pricing is his call.
+- **One 0,49 EUR per payment, not per ticket** - Gytis, 2026-12-10.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
