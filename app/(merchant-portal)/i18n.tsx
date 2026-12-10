@@ -396,7 +396,7 @@ const en = {
     montonioCardSub: 'Visa, Mastercard, Apple Pay and Google Pay',
     esto: {
       title: 'Pay in instalments or later',
-      sub: 'With ESTO: your customer pays over 3 months or within 30 days, with no extra fees. ESTO pays you the full amount.',
+      sub: 'With ESTO: your customer pays over 3 months or within 30 days, with no extra fees if they pay on time. ESTO pays you the full amount at once.',
       rowSub: 'with ESTO, no extra fee for your customer',
       feeNote: 'When your customer pays this way, you cover the €0.49 fee - it cannot be included in the credit.',
       contract: 'You sign the agreement with ESTO directly, ESTO pays you and agrees its own rates with you. HexaBee takes no commission from ESTO.',
@@ -1581,7 +1581,7 @@ const lt: Dict = {
     montonioCardSub: 'Visa, Mastercard, Apple Pay ir Google Pay',
     esto: {
       title: 'Mokėti dalimis arba vėliau',
-      sub: 'Su ESTO: klientas moka per 3 mėnesius arba per 30 dienų, be papildomų mokesčių. ESTO jums sumoka visą sumą.',
+      sub: 'Su ESTO: klientas moka per 3 mėnesius arba per 30 dienų, be papildomų mokesčių, jei moka laiku. ESTO jums iškart sumoka visą sumą.',
       rowSub: 'su ESTO, be papildomo mokesčio klientui',
       feeNote: 'Mokant dalimis arba vėliau, 0,49 EUR mokestį dengiate Jūs - jo negalima įtraukti į kreditą.',
       contract: 'Sutartį pasirašote tiesiogiai su ESTO, ESTO moka jums ir savo įkainius suderina su jumis. HexaBee iš ESTO jokio komisinio negauna.',
