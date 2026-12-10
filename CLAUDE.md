@@ -396,7 +396,15 @@ printable door list. Not a ticketing system: no per-ticket QR, no seats.
   shape in the route and the page. On the paid webhook the buyer is saved to
   `merchant_payers` like an invoiced customer, but with `from_payer`: a public
   form only fills blanks, skips an ambiguous name and never overwrites a
-  contact the merchant typed. Next step discussed: email the ticket itself.
+  contact the merchant typed. A buyer whose email is already on exactly one
+  contact joins that contact (blank fields only), whatever name they typed.
+- **Phone is international only** (`lib/buyer-contact.ts`, used by the page
+  and the route): a country picker (+370 default), and a leading 0, or 8
+  under +370, is refused rather than converted (Gytis). Common disposable
+  mailbox domains are refused (hand-kept list). Never prefill these fields
+  from the server by email - the page is public; the browser and
+  `localStorage` (`hb_ticket_buyer`) prefill them instead.
+- Next step: a designed ticket PDF emailed to the buyer, with a QR.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
