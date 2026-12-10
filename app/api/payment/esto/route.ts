@@ -19,6 +19,7 @@ type MerchantRow = {
   id: string;
   esto_shop_id: string | null;
   esto_secret_key: string | null;
+  business_country: string | null;
   esto_methods: unknown;
   enabled_methods: unknown;
   use_invoice_payment_purpose: boolean | null;
@@ -37,7 +38,7 @@ export async function POST(req: NextRequest) {
     if (!merchantSlug) return NextResponse.json({ error: 'Missing merchantSlug' }, { status: 400 });
 
     const merchant = await queryOne<MerchantRow>(
-      `SELECT id, esto_shop_id, esto_secret_key, esto_methods, enabled_methods, use_invoice_payment_purpose
+      `SELECT id, esto_shop_id, esto_secret_key, esto_methods, enabled_methods, use_invoice_payment_purpose, business_country
          FROM merchants WHERE slug = $1 AND is_active = true`,
       [merchantSlug]
     );
@@ -98,6 +99,8 @@ export async function POST(req: NextRequest) {
         cancel_url: receipt,
         notification_url: `${origin}/api/payments/webhooks/esto`,
         display_schedule_types: schedules,
+        // ESTO runs one API per region; the shop lives in the merchant's.
+        country: merchant.business_country,
       }),
     });
     const data = await res.json().catch(() => null);

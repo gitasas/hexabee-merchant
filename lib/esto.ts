@@ -140,8 +140,8 @@ async function countPaymentLinkUse(shortId: string): Promise<void> {
 export async function refreshEstoPayment(paymentId: string): Promise<void> {
   const backendUrl = process.env.BACKEND_URL;
   if (!backendUrl || !UUID_RE.test(paymentId)) return;
-  const row = await queryOne<{ provider_payment_id: string | null; esto_shop_id: string | null; esto_secret_key: string | null }>(
-    `SELECT p.provider_payment_id, m.esto_shop_id, m.esto_secret_key
+  const row = await queryOne<{ provider_payment_id: string | null; esto_shop_id: string | null; esto_secret_key: string | null; business_country: string | null }>(
+    `SELECT p.provider_payment_id, m.esto_shop_id, m.esto_secret_key, m.business_country
        FROM merchant_payments p JOIN merchants m ON m.id = p.merchant_id
       WHERE p.id = $1 AND p.provider = 'esto' AND p.status = 'initiated'`,
     [paymentId]
@@ -158,6 +158,7 @@ export async function refreshEstoPayment(paymentId: string): Promise<void> {
         shop_id: row.esto_shop_id,
         secret_key: row.esto_secret_key,
         purchase_id: row.provider_payment_id,
+        country: row.business_country,
       }),
     });
     if (!res.ok) return;
