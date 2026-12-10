@@ -105,6 +105,8 @@ export async function POST(req: NextRequest) {
   // the row in place. Only an issued, unpaid invoice qualifies - the backend
   // enforces it again.
   const replaceId = String((input as { replaceId?: string }).replaceId ?? '').trim();
+  const pickedRaw = (input as { issueDate?: string }).issueDate?.trim() ?? '';
+  const pickedDate = /^\d{4}-\d{2}-\d{2}$/.test(pickedRaw) ? pickedRaw : '';
   if (replaceId) {
     try {
       const cur = await fetch(
@@ -115,7 +117,10 @@ export async function POST(req: NextRequest) {
       if (!cur.ok) return NextResponse.json({ error: 'not_found' }, { status: 404 });
       if (!old.editable) return NextResponse.json({ error: old.status === 'paid' ? 'paid' : 'not_issued' }, { status: 409 });
       const doc = toInvoiceDoc(built.invoice, settings, {
-        ...ctx, number: old.invoice_number, issueDate: old.issue_date || ctx.issueDate,
+        // ⚠️ The date the merchant picked wins (2026-12-10, Inga): the edit
+        // form shows a date field, and keeping the old date here meant a
+        // changed date never reached the PDF. Only the NUMBER is kept.
+        ...ctx, number: old.invoice_number, issueDate: pickedDate || old.issue_date || ctx.issueDate,
       });
       // The stored purpose is already declined ("Už Sofiją Lickan") and cannot
       // be turned back into the name the form asks for, so it is kept unless
@@ -128,6 +133,7 @@ export async function POST(req: NextRequest) {
           merchant_id: session.id,
           amount_cents: rendered.payable,
           due_date: dueDate,
+          issue_date: doc.issueDate,
           payer_name: built.invoice.payerName,
           payer_email: built.invoice.payerEmail,
           payer_email_cc: built.invoice.payerEmailCc,
