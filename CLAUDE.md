@@ -457,6 +457,10 @@ printable door list. Each ticket has its own QR (below); no seats.
 the collector to the debtor. ⚠️ "Mark as handed over" sends back the warning
 ids from the download's `X-Warning-Ids` header, never "everything ready now" -
 a warning that ripened after the download was not in the file.
+Before a partner is set, the same card shows the **offer** (`d.offer` from the
+summary) to an LT merchant with overdue invoices: consent checkbox, then
+`POST /api/merchant/collection/request`, which sends `consent` and the
+session's email as the contact. The backend mails the collector once.
 
 ## Payment notices - one payment for several older invoices (2026-12-02)
 

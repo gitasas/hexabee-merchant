@@ -993,6 +993,13 @@ const en = {
     confirmHanded: 'Mark these debts as handed over? Our reminders stop for them; if a payer pays you directly afterwards, tell the collector within 7 working days.',
     handedDone: (w: number, i: number) => `${w} payers (${i} invoices) marked as handed over.`,
     evidence: 'Download the warning log (proof of what was sent)',
+    offerTitle: (partner: string) => `Hand overdue debts to ${partner}`,
+    offerSub: (partner: string) => `If a customer does not pay even after reminders, ${partner} can collect the debt for you. You sign their contract directly; HexaBee then sends the warnings the law requires and prepares the list for them. Standard price stated by ${partner}: 10 % of the debt recovered and 50 % of late interest recovered - nothing if nothing is recovered.`,
+    offerOverdue: (payers: number, invoices: number, total: string) => `Overdue right now: ${payers} payers, ${invoices} invoices, ${total} EUR.`,
+    offerConsent: (partner: string) => `I agree that HexaBee passes my company name, company code, my email and phone, and the number and total of my overdue invoices to ${partner}, so they can contact me. No details of my customers are passed.`,
+    offerButton: 'I want to hand over debts',
+    offerSending: 'Sending...',
+    offerDone: (partner: string, d: string) => `Request sent on ${d}. ${partner} will contact you about the contract. Once it is signed, the warning and handover tools appear here.`,
     error: 'Something went wrong. Please try again.',
   },
   accSync: {
@@ -2262,6 +2269,14 @@ const lt: Dict = {
     confirmHanded: 'Pažymėti šias skolas kaip perduotas? Priminimai joms nebesiunčiami. Jei mokėtojas po to sumokės tiesiai jums, per 7 darbo dienas praneškite išieškojimo įmonei.',
     handedDone: (w: number, i: number) => `Pažymėta kaip perduota: ${w} ${ltPlural(w, ['mokėtojas', 'mokėtojai', 'mokėtojų'])} (${i} ${ltPlural(i, ['sąskaita', 'sąskaitos', 'sąskaitų'])}).`,
     evidence: 'Atsisiųsti įspėjimų žurnalą (įrodymas, kas išsiųsta)',
+    offerTitle: (partner: string) => `Perduoti vėluojančias skolas ${partner}`,
+    offerSub: (partner: string) => `Jei klientas nesumoka net po priminimų, skolą už jus gali išieškoti ${partner}. Sutartį pasirašote tiesiogiai su jais, o HexaBee išsiunčia įstatymo reikalaujamus įspėjimus ir paruošia jiems sąrašą. ${partner} nurodyta standartinė kaina: 10 % išieškotos skolos ir 50 % išieškotų delspinigių - jei nieko neišieškoma, nieko nemokate.`,
+    offerOverdue: (payers: number, invoices: number, total: string) =>
+      `Šiuo metu vėluoja: ${payers} ${ltPlural(payers, ['mokėtojas', 'mokėtojai', 'mokėtojų'])}, ${invoices} ${ltPlural(invoices, ['sąskaita', 'sąskaitos', 'sąskaitų'])}, ${total} EUR.`,
+    offerConsent: (partner: string) => `Sutinku, kad HexaBee perduotų ${partner} mano įmonės pavadinimą, kodą, mano el. paštą ir telefoną bei vėluojančių sąskaitų skaičių ir sumą, kad jie su manimi susisiektų. Mano klientų duomenys neperduodami.`,
+    offerButton: 'Noriu perduoti skolas',
+    offerSending: 'Siunčiama...',
+    offerDone: (partner: string, d: string) => `Užklausa išsiųsta ${d}. ${partner} susisieks su jumis dėl sutarties. Ją pasirašius, čia atsiras įspėjimų ir perdavimo įrankiai.`,
     error: 'Kažkas nepavyko. Bandykite dar kartą.',
   },
   accSync: {
