@@ -20,6 +20,7 @@ type PaymentLink = {
   updated_at: string;
   fee_mode?: string | null;   // 'merchant' | 'payer' | null on links made before the choice existed
   allow_quantity?: boolean;   // tickets: several per payment; used_count then counts tickets
+  ask_buyer?: boolean;        // the payer gives a name and email
   max_per_order?: number | null;
   event_starts_at?: string | null;
   event_venue?: string | null;
@@ -102,6 +103,7 @@ export default function PaymentLinksPage() {
   const [fMaxUses, setFMaxUses] = useState('');
   const [fFeeMode, setFFeeMode] = useState<'merchant' | 'payer'>('merchant');
   const [fTickets, setFTickets] = useState(false);
+  const [fAskBuyer, setFAskBuyer] = useState(false);
   const [fMaxPerOrder, setFMaxPerOrder] = useState('10');
   const [fEventAt, setFEventAt] = useState('');
   const [fVenue, setFVenue] = useState('');
@@ -170,6 +172,7 @@ export default function PaymentLinksPage() {
     setFMaxUses('');
     setFFeeMode('merchant');
     setFTickets(false);
+    setFAskBuyer(false);
     setFMaxPerOrder('10');
     setFEventAt('');
     setFVenue('');
@@ -220,6 +223,9 @@ export default function PaymentLinksPage() {
         if (fEventAt) body.event_starts_at = new Date(fEventAt).toISOString();
         if (fVenue.trim()) body.event_venue = fVenue.trim();
       }
+      // Name and email from the payer: any amount, Montonio only (that route
+      // checks and stores them). A ticket link asks on its own.
+      if (fAskBuyer && isMontonio && !(fTickets && !fOpenAmount)) body.ask_buyer = true;
       if (fMaxUses.trim()) {
         const mu = parseInt(fMaxUses, 10);
         if (!isNaN(mu) && mu > 0) body.max_uses = mu;
@@ -475,6 +481,16 @@ export default function PaymentLinksPage() {
               </div>
             )}
 
+            {isMontonio && !(fTickets && !fOpenAmount) && (
+              <div className="hb-field">
+                <label className="hb-check">
+                  <input type="checkbox" checked={fAskBuyer} onChange={e => setFAskBuyer(e.target.checked)} />
+                  {t.links.askBuyer}
+                </label>
+                <p className="hb-note">{t.links.askBuyerSub}</p>
+              </div>
+            )}
+
             <div className="hb-grid-2">
               <label className="hb-field">
                 <span>{t.links.expiresAt} <span className="hb-optional">{t.common.optional}</span></span>
@@ -573,9 +589,9 @@ export default function PaymentLinksPage() {
                           >
                             {isCopied ? '✓' : t.links.rowCopy}
                           </button>
-                          {link.allow_quantity && (
+                          {(link.allow_quantity || link.ask_buyer) && (
                             <a className="hb-btn sm" href={`/merchant/payment-links/${encodeURIComponent(link.short_id)}`}>
-                              {t.links.rowList}
+                              {link.allow_quantity ? t.links.rowList : t.links.rowPayers}
                             </a>
                           )}
                           {link.status === 'active' && (

@@ -283,6 +283,7 @@ function PaymentSuccessContent() {
       } else if (session.metadata?.reference) {
         rows.push([t.receipt.reference, session.metadata.reference]);
       }
+      if (!ticketQty && session.metadata?.payer_name) rows.push([t.receipt.payerName, String(session.metadata.payer_name)]);
       const merchantName = session.metadata?.receiver ?? session.metadata?.merchant ?? '';
       if (merchantName) {
         rows.push([hasFee ? t.receipt.paidTo : t.receipt.merchant, merchantName]);
@@ -401,6 +402,9 @@ function PaymentSuccessContent() {
                     <Row label={t.successPage.ticketCount(ticketQty)} value={String(ticketQty)} />
                   )}
                 </>
+              )}
+              {!ticketQty && session.metadata?.payer_name && (
+                <Row label={t.successPage.payerName} value={String(session.metadata.payer_name)} highlight />
               )}
               {session.payer_fee != null && session.payer_fee > 0 && session.invoice_amount != null ? (
                 <>

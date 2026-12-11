@@ -144,6 +144,20 @@ export async function GET(
       console.warn('[receipt] ticket lookup failed', String(err));
     }
 
+    // Who paid, when the link asked for it (2026-12-11) - a donation or a
+    // voucher receipt names its payer. Tickets carry the name on their own line.
+    let payerName: string | null = null;
+    if (!tickets) {
+      try {
+        const pn = await queryOne<{ buyer_name: string | null }>(
+          'SELECT buyer_name FROM merchant_payments WHERE id = $1', [paymentId]
+        );
+        payerName = pn?.buyer_name?.trim() || null;
+      } catch (err) {
+        console.warn('[receipt] payer name lookup failed', String(err));
+      }
+    }
+
     const amountTotal = row.amount != null ? Math.round(Number(row.amount) * 100) : null;
     // What the payer was charged on top of the invoice. Rows written before the
     // column existed have null here, and the receipt then shows the total only
@@ -171,6 +185,8 @@ export async function GET(
         // Set only for a ticket purchase through a quantity payment link.
         ticket_quantity: tickets?.quantity ?? null,
         ticket_buyer: tickets?.buyer_name ?? null,
+        // Set when a non-ticket payment link asked who is paying.
+        payer_name: payerName,
         ticket_event_starts_at: eventInfo?.starts_at ?? null,
         ticket_event_venue: eventInfo?.venue ?? null,
         ticket_event_image: eventInfo?.image_url ?? null,

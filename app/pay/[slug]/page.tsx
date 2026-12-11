@@ -35,6 +35,7 @@ type PayLinkData = {
   merchant_name: string;
   fee_mode?: string | null;      // 'merchant' | 'payer' | null on older links
   allow_quantity?: boolean;      // tickets: several at the fixed price
+  ask_buyer?: boolean;           // ask who is paying: name and email
   max_per_order?: number | null;
   remaining?: number | null;     // seats left, when the link has a limit
   event_starts_at?: string | null;
@@ -115,6 +116,8 @@ async function createPaymentSession(opts: {
         // Tickets. The route multiplies the link's own price; these only say
         // how many and for whom.
         ...(opts.quantity ? { quantity: opts.quantity, buyer_name: opts.buyerName ?? '', buyer_email: opts.buyerEmail ?? '', buyer_phone: opts.buyerPhone ?? '' } : {}),
+        // A link that asks who is paying: name and email only, no quantity.
+        ...(!opts.quantity && opts.buyerName ? { buyer_name: opts.buyerName, buyer_email: opts.buyerEmail ?? '' } : {}),
       }),
     });
   }
@@ -386,12 +389,15 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   const [buyerEmail, setBuyerEmail] = useState('');
   const [buyerPhone, setBuyerPhone] = useState('');
   const [phoneCountry, setPhoneCountry] = useState('+370');
+  // A link that asks who is paying (2026-12-11): name and email, no phone.
+  // Montonio rail only, because only that route checks and stores them.
+  const asksBuyer = !!payLink.ask_buyer && !sellsTickets && merchant.payment_rail === 'montonio';
 
   // Remembered on THIS device after a ticket purchase, so a returning buyer
   // finds the form filled. Never looked up by email on the server: this page
   // is public, and that lookup would hand anyone a stranger's name and phone.
   useEffect(() => {
-    if (!sellsTickets) return;
+    if (!sellsTickets && !asksBuyer) return;
     try {
       const saved = JSON.parse(localStorage.getItem('hb_ticket_buyer') || 'null');
       if (saved && typeof saved === 'object') {
@@ -401,7 +407,7 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         if (typeof saved.phone === 'string') setBuyerPhone(v => v || saved.phone);
       }
     } catch { /* storage unavailable - the form simply starts empty */ }
-  }, [sellsTickets]);
+  }, [sellsTickets, asksBuyer]);
 
   const effectiveAmount = isOpenAmount
     ? (manualAmount.trim().replace(',', '.') || null)
@@ -414,7 +420,8 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
   const flatFee = montonioFee(merchant.payment_rail, payLink.fee_mode, merchant.fee_mode);
 
   // No ESTO on a ticket link: the ESTO route does not multiply the price.
-  const visibleMethods = sellsTickets
+  // Nor on a link that asks who is paying: the ESTO route does not record it.
+  const visibleMethods = sellsTickets || asksBuyer
     ? visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods)
     : withEsto(
         visibleMethodsFor(merchant.payment_rail, payLink.currency, merchant.enabled_methods),
@@ -464,6 +471,15 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         }));
       } catch { /* not worth an error */ }
     }
+    if (asksBuyer) {
+      if (buyerName.trim().length < 2) { setError(t.checkout.payerNameMissing); return; }
+      const em = checkBuyerEmail(buyerEmail);
+      if (!em.ok) { setError(em.error === 'email_disposable' ? t.checkout.buyerEmailDisposable : t.checkout.buyerEmailMissing); return; }
+      try {
+        const prev = JSON.parse(localStorage.getItem('hb_ticket_buyer') || 'null') || {};
+        localStorage.setItem('hb_ticket_buyer', JSON.stringify({ ...prev, name: buyerName.trim(), email: em.value }));
+      } catch { /* not worth an error */ }
+    }
     setError(null);
     setLoading(methodId);
     try {
@@ -477,12 +493,13 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
         email: 'payer@hexabee.com',
         paymentLinkShortId: payLink.short_id,  // for webhook → increment
         ...(sellsTickets ? { quantity, buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim(), buyerPhone: phoneFull } : {}),
+        ...(asksBuyer ? { buyerName: buyerName.trim(), buyerEmail: buyerEmail.trim() } : {}),
       });
       const data = await res.json();
       if (!res.ok || !data.payment_url) {
         setError(
           data.error === 'not_enough_left' ? t.checkout.notEnoughLeft(Number(data.remaining) || 0)
-          : data.error === 'buyer_name_required' ? t.checkout.buyerNameMissing
+          : data.error === 'buyer_name_required' ? (asksBuyer ? t.checkout.payerNameMissing : t.checkout.buyerNameMissing)
           : data.error === 'buyer_email_required' ? t.checkout.buyerEmailMissing
           : data.error === 'buyer_phone_required' ? t.checkout.buyerPhoneMissing
           : data.error === 'buyer_phone_local_prefix' ? t.checkout.buyerPhoneLocalPrefix
@@ -599,6 +616,28 @@ function PayLinkScreen({ payLink, merchant, slug }: { payLink: PayLinkData; merc
                 />
               </div>
               <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>{t.checkout.buyerPhoneHint}</span>
+            </label>
+          </div>
+        )}
+
+        {asksBuyer && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, margin: '0 0 18px' }}>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.payerName}</span>
+              <input
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                type="text" autoComplete="name" maxLength={120}
+                value={buyerName} onChange={e => setBuyerName(e.target.value)}
+              />
+            </label>
+            <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span style={{ fontSize: 14, fontWeight: 600 }}>{t.checkout.buyerEmail}</span>
+              <input
+                style={{ padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)', fontSize: 15, background: 'var(--surface)', color: 'var(--text)' }}
+                type="email" autoComplete="email" maxLength={320}
+                value={buyerEmail} onChange={e => setBuyerEmail(e.target.value)}
+              />
+              <span style={{ fontSize: 12, color: 'var(--muted)', lineHeight: 1.4 }}>{t.checkout.payerHint(payLink.merchant_name)}</span>
             </label>
           </div>
         )}

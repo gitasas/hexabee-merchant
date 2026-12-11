@@ -23,7 +23,7 @@ type Buyer = {
  * holds is their ticket; this is the merchant's side of it, meant to be
  * printed and ticked off at the entrance.
  */
-type LinkInfo = { id: string; short_id: string; event_starts_at?: string | null; event_venue?: string | null; has_image?: boolean };
+type LinkInfo = { id: string; short_id: string; allow_quantity?: boolean; ask_buyer?: boolean; event_starts_at?: string | null; event_venue?: string | null; has_image?: boolean };
 
 /** datetime-local wants local time without a zone. */
 function toLocalInput(iso: string | null | undefined): string {
@@ -139,6 +139,19 @@ export default function PaymentLinkListPage() {
   const { t } = useLang();
   const [rows, setRows] = useState<Buyer[] | null>(null);
   const [failed, setFailed] = useState(false);
+  // A link that only asks who is paying (2026-12-11) has no tickets, no door
+  // and no event: the same list, without those parts.
+  const [payersOnly, setPayersOnly] = useState(false);
+
+  useEffect(() => {
+    fetch('/api/admin/payment-links', { cache: 'no-store' })
+      .then(r => (r.ok ? r.json() : []))
+      .then((all: LinkInfo[]) => {
+        const l = Array.isArray(all) ? all.find(x => x.short_id === shortId) : undefined;
+        if (l && !l.allow_quantity && l.ask_buyer) setPayersOnly(true);
+      })
+      .catch(() => {});
+  }, [shortId]);
 
   useEffect(() => {
     fetch(`/api/merchant/payment-links/${encodeURIComponent(shortId)}`, { cache: 'no-store' })
@@ -164,18 +177,18 @@ export default function PaymentLinkListPage() {
       <a className="hb-backlink hb-noprint" href="/merchant/payment-links">← {t.links.listBack}</a>
       <div className="hb-page-head">
         <div>
-          <h1 className="hb-title">{t.links.listTitle}{event ? `: ${event}` : ''}</h1>
-          <p className="hb-sub">{t.links.listSub}</p>
+          <h1 className="hb-title">{payersOnly ? t.links.payersTitle : t.links.listTitle}{event ? `: ${event}` : ''}</h1>
+          <p className="hb-sub">{payersOnly ? t.links.payersSub : t.links.listSub}</p>
         </div>
         <div className="hb-actions hb-noprint">
-          <a className="hb-btn primary" href={`/merchant/tickets/scan?link=${shortId}`}>📷 {t.ticketCheck.openScanner}</a>
+          {!payersOnly && <a className="hb-btn primary" href={`/merchant/tickets/scan?link=${shortId}`}>📷 {t.ticketCheck.openScanner}</a>}
           <button type="button" className="hb-btn" onClick={() => window.print()} disabled={!rows?.length}>
             {t.links.listPrint}
           </button>
         </div>
       </div>
 
-      <EventCard shortId={shortId} />
+      {!payersOnly && <EventCard shortId={shortId} />}
 
       <div className="hb-card">
         {failed ? (
@@ -186,16 +199,16 @@ export default function PaymentLinkListPage() {
           <p>{t.links.listEmpty}</p>
         ) : (
           <>
-            <p style={{ marginTop: 0, fontWeight: 600 }}>{t.links.listTotal(rows.length, tickets)}</p>
+            <p style={{ marginTop: 0, fontWeight: 600 }}>{payersOnly ? t.links.payersTotal(rows.length) : t.links.listTotal(rows.length, tickets)}</p>
             {arrived > 0 && <p style={{ marginTop: -6, color: '#17692f', fontWeight: 600 }}>{t.links.listArrived(arrived, tickets)}</p>}
             <div className="hb-table-wrap">
               <table className="hb-table">
                 <thead>
                   <tr>
-                    <th>{t.links.listThCheck}</th>
+                    {!payersOnly && <th>{t.links.listThCheck}</th>}
                     <th>{t.links.listThName}</th>
                     <th>{t.links.listThContact}</th>
-                    <th>{t.links.listThQty}</th>
+                    {!payersOnly && <th>{t.links.listThQty}</th>}
                     <th>{t.links.listThAmount}</th>
                     <th>{t.links.listThWhen}</th>
                   </tr>
@@ -203,14 +216,14 @@ export default function PaymentLinkListPage() {
                 <tbody>
                   {rows.map(r => (
                     <tr key={r.id}>
-                      <td data-label={t.links.listThCheck}><input type="checkbox" aria-label={t.links.listThCheck} /></td>
+                      {!payersOnly && <td data-label={t.links.listThCheck}><input type="checkbox" aria-label={t.links.listThCheck} /></td>}
                       <td data-label={t.links.listThName}>{r.buyer_name || t.links.listNoName}</td>
                       <td data-label={t.links.listThContact}>
                         {r.buyer_email && <div><a href={`mailto:${r.buyer_email}`}>{r.buyer_email}</a></div>}
                         {r.buyer_phone && <div><a href={`tel:${r.buyer_phone}`}>{r.buyer_phone}</a></div>}
                         {!r.buyer_email && !r.buyer_phone && '-'}
                       </td>
-                      <td data-label={t.links.listThQty} className="hb-num">{r.quantity}{r.checked_in ? <div style={{ fontSize: 12, color: '#17692f' }}>{t.links.listArrivedRow(r.checked_in)}</div> : null}</td>
+                      {!payersOnly && <td data-label={t.links.listThQty} className="hb-num">{r.quantity}{r.checked_in ? <div style={{ fontSize: 12, color: '#17692f' }}>{t.links.listArrivedRow(r.checked_in)}</div> : null}</td>}
                       <td data-label={t.links.listThAmount} className="hb-num">{money(r.amount, r.currency)}</td>
                       <td data-label={t.links.listThWhen}>{when(r.created_at)}</td>
                     </tr>

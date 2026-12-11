@@ -134,6 +134,7 @@ type LinkRow = {
   allow_quantity?: boolean | null;
   max_per_order?: number | null;
   remaining?: number | null;
+  ask_buyer?: boolean | null;
 };
 
 /**
@@ -250,6 +251,8 @@ export async function POST(req: NextRequest) {
     // fixed-amount link used to charge whatever amount the browser sent.
     let ticket: { quantity: number; buyerName: string; buyerEmail: string; buyerPhone: string; purpose: string; reference: string | null } | null = null;
     let linkAmount: number | null = null;
+    // A link that asks who is paying (2026-12-11): name and email, no phone.
+    let buyer: { name: string; email: string; purpose: string; reference: string | null } | null = null;
     const linkId = !notice && typeof payment_link_short_id === 'string' ? payment_link_short_id.trim() : '';
     if (linkId) {
       const link = await readPayLink(linkId, String(merchantSlug));
@@ -302,6 +305,28 @@ export async function POST(req: NextRequest) {
           const purpose = [label, buyerName, `${quantity} vnt.`].filter(Boolean).join(', ').slice(0, 140);
           ticket = { quantity, buyerName, buyerEmail, buyerPhone, purpose, reference: label || null };
         }
+      }
+      // ⚠️ Name and email on a link that asks for them (2026-12-11, Inga
+      // Motuzaitė: a gift voucher must be sent somewhere, a large donation
+      // means contacting the donor about their tax declaration). Fixed or open
+      // amount alike; checked here because the page is only a convenience.
+      // No phone: nobody needed it. quantity stays NULL, so no tickets.
+      if (link && link.ask_buyer && !ticket) {
+        const name = typeof body.buyer_name === 'string' ? body.buyer_name.replace(/\s+/g, ' ').trim().slice(0, 120) : '';
+        if (name.length < 2) {
+          return NextResponse.json({ error: 'buyer_name_required' }, { status: 400 });
+        }
+        const emailCheck = checkBuyerEmail(typeof body.buyer_email === 'string' ? body.buyer_email : '');
+        if (!emailCheck.ok) {
+          return NextResponse.json(
+            { error: emailCheck.error === 'email_disposable' ? 'buyer_email_disposable' : 'buyer_email_required' },
+            { status: 400 }
+          );
+        }
+        const label = (link.reference ?? '').trim();
+        // What the merchant's bank statement shows: what for, and who.
+        const purpose = [label, name].filter(Boolean).join(', ').slice(0, 140);
+        buyer = { name, email: emailCheck.value, purpose, reference: label || null };
       }
     }
 
@@ -371,6 +396,7 @@ export async function POST(req: NextRequest) {
     // code and name - what the bookkeeper reconciles by.
     if (notice) paymentDescription = notice.purpose;
     if (ticket) paymentDescription = ticket.purpose;
+    if (buyer) paymentDescription = buyer.purpose;
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
     if (process.env.BACKEND_API_TOKEN) {
@@ -463,7 +489,7 @@ export async function POST(req: NextRequest) {
         // total from this column.
         chargedAmount,
         currency ?? 'EUR',
-        ticket ? ticket.reference : reference ?? null,
+        ticket ? ticket.reference : buyer ? buyer.reference ?? reference ?? null : reference ?? null,
         // Stripe carries this in session metadata and the Node backend reads it
         // back off the webhook. Montonio's token has no room for our own fields,
         // so the link is remembered on the row instead - without it a paid link
@@ -498,6 +524,18 @@ export async function POST(req: NextRequest) {
         }
       } catch (err) {
         console.error('[montonio] could not record ticket details', String(err));
+      }
+    }
+
+    // Same shape for a link that asked who is paying. Never fails the payment.
+    if (buyer) {
+      try {
+        await query(
+          `UPDATE merchant_payments SET buyer_name = $2, buyer_email = $3, payment_description = $4 WHERE id = $1`,
+          [paymentId, buyer.name, buyer.email, buyer.purpose]
+        );
+      } catch (err) {
+        console.error('[montonio] could not record payer details', String(err));
       }
     }
 
