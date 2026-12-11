@@ -6,6 +6,7 @@ import LetterEditor from './LetterEditor';
 import StatementImport from './StatementImport';
 import AccountingSync from './AccountingSync';
 import NoticesCard from './NoticesCard';
+import CollectionCard from './CollectionCard';
 import ExportDocuments from './ExportDocuments';
 import { useRouter } from 'next/navigation';
 import { useLang, type Dict } from '../../../i18n';
@@ -1266,6 +1267,9 @@ export default function MerchantInvoicesPage() {
       {/* Older debts, one notice per payer (NoticesCard). Hidden for any
           merchant whose invoices carry no buyer code. */}
       <NoticesCard onChange={() => loadInvoices(true)} />
+      {/* Debt collection: the 30-day warning and the handover list. Hidden
+          unless the operator set a collector for this merchant. */}
+      <CollectionCard onChange={() => loadInvoices(true)} />
 
       {/* The SMS batch, for the customers the email batch cannot reach.
           Shown only when there is actually somebody to text, so a merchant
