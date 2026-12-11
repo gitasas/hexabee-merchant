@@ -19,6 +19,7 @@ type Status = {
   email_failed: number; sms_failed: number; not_sent: number; next_ready_at: string | null;
   ready_payers: number; ready_invoices: number; ready_total: string; handed: number; sms_configured: boolean;
 };
+type Offer = { key: string; name: string; requested_at: string | null; plan: Plan };
 type Msg = { ok: boolean; text: (t: Dict) => string };
 
 const PARTNER_NAME: Record<string, string> = { julianus: 'UAB „Julianus Inkaso“' };
@@ -32,12 +33,14 @@ export default function CollectionCard({ onChange }: { onChange: () => void }) {
   const [progress, setProgress] = useState<{ sent: number; remaining: number } | null>(null);
   const [downloadedIds, setDownloadedIds] = useState<string[] | null>(null);
   const [msg, setMsg] = useState<Msg | null>(null);
+  const [offer, setOffer] = useState<Offer | null>(null);
+  const [consent, setConsent] = useState(false);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch('/api/merchant/collection', { cache: 'no-store' });
       const d = r.ok ? await r.json() : null;
-      if (!d?.enabled) return;
+      if (!d?.enabled) { setOffer(d?.offer ?? null); return; }
       setPlan(d.plan);
       setStatus(d.status);
     } catch { /* no card rather than a broken one */ }
@@ -45,6 +48,54 @@ export default function CollectionCard({ onChange }: { onChange: () => void }) {
 
   useEffect(() => { load(); }, [load]);
 
+  // No collector yet: offer the introduction, but only where it means
+  // something - the merchant has overdue invoices, or already asked.
+  if ((!plan || !status) && offer && (offer.requested_at || offer.plan.payers > 0)) {
+    const name = PARTNER_NAME[offer.key] ?? offer.name;
+    const asked = offer.requested_at;
+    const request = async () => {
+      setBusy('prepare');
+      setMsg(null);
+      try {
+        const r = await fetch('/api/merchant/collection/request', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ consent: true }),
+        });
+        const d = await r.json().catch(() => null);
+        if (!r.ok || !d?.requested_at) {
+          console.error('[collection] request', r.status, d?.error ?? d?.detail);
+          setMsg({ ok: false, text: tt => tt.collection.error });
+          return;
+        }
+        setOffer({ ...offer, requested_at: d.requested_at });
+      } finally {
+        setBusy(null);
+      }
+    };
+    return (
+      <div className="hb-card">
+        <h2 className="hb-card-title">{t.collection.offerTitle(name)}</h2>
+        <p className="hb-card-sub">{t.collection.offerSub(name)}</p>
+        {offer.plan.payers > 0 && (
+          <p className="hb-note">{t.collection.offerOverdue(offer.plan.payers, offer.plan.invoices, offer.plan.total)}</p>
+        )}
+        {asked ? (
+          <p className="hb-msg ok">{t.collection.offerDone(name, new Date(asked).toLocaleDateString(t.locale))}</p>
+        ) : (
+          <>
+            <label className="hb-note" style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 8 }}>
+              <input type="checkbox" checked={consent} onChange={e => setConsent(e.target.checked)} style={{ marginTop: 3 }} />
+              <span>{t.collection.offerConsent(name)}</span>
+            </label>
+            <button type="button" className="hb-btn primary" style={{ marginTop: 12 }}
+              onClick={request} disabled={!consent || !!busy}>
+              {busy ? t.collection.offerSending : t.collection.offerButton}
+            </button>
+          </>
+        )}
+        {msg && <p className={`hb-msg ${msg.ok ? 'ok' : 'err'}`}>{msg.text(t)}</p>}
+      </div>
+    );
+  }
   if (!plan || !status) return null;
   const partner = PARTNER_NAME[status.partner ?? ''] ?? (status.partner ?? '');
 

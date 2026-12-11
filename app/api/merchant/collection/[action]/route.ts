@@ -9,6 +9,7 @@ const ACTIONS: Record<string, string> = {
   send: '/api/plugin/merchant-collection/send',
   'send-sms': '/api/plugin/merchant-collection/send-sms',
   handed: '/api/plugin/merchant-collection/handed',
+  request: '/api/plugin/merchant-collection/request',
 };
 
 /**
@@ -32,6 +33,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ act
   const limit = Number(body.limit);
   if (Number.isFinite(limit)) payload.limit = Math.max(1, Math.min(25, Math.round(limit)));
   if (body.retry_failed === true) payload.retry_failed = true;
+  if (action === 'request') {
+    // The merchant's own consent, ticked on screen; their login email is the
+    // contact the collector replies to.
+    payload.consent = body.consent === true;
+    payload.requester = session.email;
+  }
   if (Array.isArray(body.warning_ids)) {
     payload.warning_ids = body.warning_ids
       .filter((x): x is string => typeof x === 'string' && /^[0-9a-f-]{36}$/i.test(x))
