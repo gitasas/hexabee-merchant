@@ -457,6 +457,17 @@ because payments, receipts and tickets name the link. If that read fails it
 disables - the safe direction. The backend's `?hard=true` re-checks
 `used_count` itself. Disabled links are hidden until "Rodyti išjungtas".
 
+## Debt collection card (2026-12-11, staging)
+
+`invoices/CollectionCard.tsx` + `/api/merchant/collection` (summary),
+`/[action]` (prepare, send, send-sms, handed) and `/export?kind=handover|evidence`
+(CSV). Backend: `hexabee-backend/app/collection.py`; read the parent
+`CLAUDE.md` section first. The card renders only when the backend says
+`enabled` (the merchant has `collection_partner`), because the warning names
+the collector to the debtor. ⚠️ "Mark as handed over" sends back the warning
+ids from the download's `X-Warning-Ids` header, never "everything ready now" -
+a warning that ripened after the download was not in the file.
+
 ## Payment notices - one payment for several older invoices (2026-12-02)
 
 `/n/<token>` (`app/n/[token]/NoticeScreen.tsx`, `/api/notice/[token]`) lists a
