@@ -433,6 +433,17 @@ printable door list. Each ticket has its own QR (below); no seats.
   QR PNGs made a 4-ticket PDF 2.8 MB instead of 120 kB.
 - ESTO is hidden on ticket links (its route does not multiply); Stripe merchants
   never see the option.
+- **"Klausti, kas moka" (2026-12-11, Inga Motuzaitė).** `payment_links.ask_buyer`,
+  per link and off by default, on any Montonio link that is not a ticket link
+  (fixed or open amount): the payer gives a name or company name and an email,
+  **no phone** (Gytis: nobody needed it). Asked for a gift voucher (must be sent
+  somewhere) and donations (the donor is contacted later about the VMI
+  declaration) - Montonio never returns the payer's name, so an open-amount
+  payment was anonymous. `/api/payment/montonio` checks both and stores them on
+  `merchant_payments` with `quantity` NULL, so no tickets are made or mailed;
+  the receipt shows "Mokėtojas" and the link's list page shows them as
+  "Mokėtojai". ESTO is hidden on such a link (its route records neither). Never
+  ask for a personal code here: the merchant asks the donor by email if needed.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
   a split deploy costs the ticket details, never the payment.
 
