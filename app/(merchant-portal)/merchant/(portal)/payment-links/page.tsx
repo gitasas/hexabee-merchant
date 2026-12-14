@@ -83,6 +83,11 @@ export default function PaymentLinksPage() {
     new Date(iso).toLocaleDateString(t.locale, { day: '2-digit', month: 'short', year: 'numeric' });
 
   const [links, setLinks] = useState<PaymentLink[]>([]);
+  // Disabled links stay in the data but leave the list unless asked for:
+  // they cannot be paid, and a page full of them buries the live ones.
+  const [showDisabled, setShowDisabled] = useState(false);
+  const disabledCount = links.filter(l => l.status === 'disabled').length;
+  const visibleLinks = showDisabled ? links : links.filter(l => l.status !== 'disabled');
   const [loading, setLoading] = useState(true);
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -276,6 +281,22 @@ export default function PaymentLinksPage() {
         showToast(t.links.linkDisabled);
       }
     } catch { /* silent */ }
+  }
+
+  async function handleDelete(id: string) {
+    if (!window.confirm(t.links.confirmDelete)) return;
+    try {
+      const res = await fetch(`/api/admin/payment-links/${id}`, { method: 'DELETE' });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data) { showToast(t.common.networkError); return; }
+      if (data.deleted) {
+        setLinks(prev => prev.filter(l => l.id !== id));
+        showToast(t.links.linkDeleted);
+      } else {
+        setLinks(prev => prev.map(l => l.id === id ? { ...l, status: 'disabled' } : l));
+        showToast(t.links.linkHidden);
+      }
+    } catch { showToast(t.common.networkError); }
   }
 
   function openForm() {
@@ -552,7 +573,7 @@ export default function PaymentLinksPage() {
                 </tr>
               </thead>
               <tbody>
-                {links.map(link => {
+                {visibleLinks.map(link => {
                   const badgeCls = STATUS_CLS[link.status] ?? STATUS_CLS.disabled;
                   const badgeLabel = statusLabels[link.status] ?? link.status;
                   const isCopied = copiedId === link.id;
@@ -609,6 +630,16 @@ export default function PaymentLinksPage() {
                               {t.links.rowDisable}
                             </button>
                           )}
+                          {link.used_count === 0 && (
+                            <button
+                              type="button"
+                              className="hb-btn sm"
+                              style={{ color: 'var(--hb-err)', borderColor: '#fca5a5' }}
+                              onClick={() => handleDelete(link.id)}
+                            >
+                              {t.links.rowDelete}
+                            </button>
+                          )}
                         </div>
                       </td>
                     </tr>
@@ -616,6 +647,12 @@ export default function PaymentLinksPage() {
                 })}
               </tbody>
             </table>
+            {disabledCount > 0 && (
+              <button type="button" className="hb-btn sm" style={{ marginTop: 12 }}
+                onClick={() => setShowDisabled(v => !v)}>
+                {showDisabled ? t.links.hideDisabled : t.links.showDisabled(disabledCount)}
+              </button>
+            )}
           </div>
         )}
       </div>

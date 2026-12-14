@@ -447,6 +447,16 @@ printable door list. Each ticket has its own QR (below); no seats.
 - `quantity` and `buyer_name` are written by a separate UPDATE in try/catch, so
   a split deploy costs the ticket details, never the payment.
 
+## Deleting a payment link (2026-12-14, Inga Motuzaitė)
+
+"Ištrinti" on the links page. `DELETE /api/admin/payment-links/[id]` removes
+the row only when nobody ever tried to pay through it: `used_count` is 0
+**and** `merchant_payments` holds no row with its `payment_link_short_id`
+(an abandoned attempt moves no counter). Anything else is only disabled,
+because payments, receipts and tickets name the link. If that read fails it
+disables - the safe direction. The backend's `?hard=true` re-checks
+`used_count` itself. Disabled links are hidden until "Rodyti išjungtas".
+
 ## Debt collection card (2026-12-11, staging)
 
 `invoices/CollectionCard.tsx` + `/api/merchant/collection` (summary),
