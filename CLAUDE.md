@@ -1092,6 +1092,12 @@ the same kind of thing - a rule that cannot be caught by a type check:
   renders a real PDF, asserting the embedded font registered. That failure is
   otherwise silent: jsPDF swallows a bad name table and every Lithuanian name
   is folded to ASCII.
+- ⚠️ **The same check records every text drawn and refuses two that overlap
+  (2026-12-17).** The quantity is right-aligned and grows leftwards, and the
+  description column left it a fixed 6mm, so "5,00 val." was printed over a
+  long service name (VšĮ Aukim!). The description now stops before the widest
+  quantity on that invoice. Stored PDFs keep the old drawing until the invoice
+  is saved again through "Atnaujinti".
 - `npm run verify:payment-reference` pins what may go into Montonio's
   **structured** reference field - the one field in that payload a bank can
   refuse the payment over. 23 cases from real invoices; it fails **12** of them

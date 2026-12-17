@@ -597,7 +597,21 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
   const xVatPct = showVat ? xVat - 15 : xSum;
   const xPrice = (showVat ? xVatPct : xSum) - 22;
   const xQty = xPrice - 20;
-  const descW = xQty - M - 6;
+  // ⚠️ The quantity is right-aligned at xQty and grows LEFTWARDS, so the
+  // description must stop before the widest one on this invoice. A fixed 6mm
+  // left no room for "5,00 val." and a long service name ran through it
+  // (VšĮ Aukim!, AUK2612166, 2026-12-17).
+  const qtyTextOf = (line: InvoiceLine) =>
+    quantityPrintable(line)
+      ? `${fmtRate(Math.round((line.qty as number) * 100))}${line.unit ? ` ${line.unit}` : ''}`
+      : '';
+  doc.setFont(font, 'bold');
+  doc.setFontSize(8);
+  let qtyW = doc.getTextWidth(s(t.colQty.toUpperCase()));
+  doc.setFont(font, 'normal');
+  doc.setFontSize(9.5);
+  for (const line of invoice.lines) qtyW = Math.max(qtyW, doc.getTextWidth(s(qtyTextOf(line))));
+  const descW = Math.max(45, xQty - qtyW - 4 - M);
 
   doc.setFontSize(8);
   doc.setTextColor(107, 112, 120);
@@ -633,9 +647,7 @@ export async function renderInvoicePdf(invoice: InvoiceDoc): Promise<RenderedInv
     }
     // ⚠️ Rule 2 gates both of these, and `quantityPrintable` says why the
     // quantity is gated too rather than printed whenever it is present.
-    const qtyText = quantityPrintable(line)
-      ? `${fmtRate(Math.round((line.qty as number) * 100))}${line.unit ? ` ${line.unit}` : ''}`
-      : '';
+    const qtyText = qtyTextOf(line);
     if (qtyText) doc.text(s(qtyText), xQty, rowTop, { align: 'right' });
     if (unitPricePrintable(line)) {
       doc.text(fmt(line.unitPrice as number), xPrice, rowTop, { align: 'right' });
