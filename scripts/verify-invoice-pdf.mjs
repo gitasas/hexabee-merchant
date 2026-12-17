@@ -266,6 +266,53 @@ try {
   if (head !== '%PDF-') fail(`output is not a PDF, it starts with ${JSON.stringify(head)}`);
   if (rendered.bytes.length < 5000) fail(`PDF is implausibly small: ${rendered.bytes.length} bytes`);
   console.log(`render: 11920 payable, unicode=${rendered.unicode}, ${rendered.bytes.length} bytes`);
+
+  // ── No two texts on one line may overlap ─────────────────────────────────
+  // A long service name used to run through "5,00 val." (AUK2612166,
+  // 2026-12-17). Every text the document draws is recorded with its measured
+  // width, so this pins the property and not one column's arithmetic.
+  const { jsPDF } = await import('jspdf');
+  let boxes = [];
+  jsPDF.API.events.push(['initialized', function () {
+    const draw = this.text;
+    this.text = function (str, x, y, opts) {
+      const w = this.getTextWidth(String(str));
+      const left = opts?.align === 'right' ? x - w : x;
+      boxes.push({ str: String(str), left, right: left + w, y, page: this.getCurrentPageInfo().pageNumber });
+      return draw.apply(this, arguments);
+    };
+  }]);
+  const LONG = 'Mokymai jaunimui „Ar įmanoma susikalbėti?“ (temos: senatvės tarpsnio ypatumai, komunikacija tarp kartų, bendradarbiamas ir lyderystė)';
+  const LAYOUTS = [
+    ['Aukim, no VAT', { kind: 'none' }, undefined, 'val.'],
+    ['VAT columns', { kind: 'registered', rate: 21, amountsIncludeVat: true }, undefined, 'val.'],
+    ['long unit', { kind: 'none' }, undefined, 'akademinės valandos'],
+    ['Rivilė layout', { kind: 'none' }, 'rivile', 'val.'],
+  ];
+  for (const [name, vat, layout, unit] of LAYOUTS) {
+    boxes = [];
+    await m.renderInvoicePdf({
+      number: 'AUK2612166', issueDate: '2026-12-17', dueDate: '2027-01-20', currency: 'EUR',
+      seller: { name: 'VšĮ Aukim!', companyCode: '303284854', address: 'Šešupės 3, Telšiai', bankName: 'SEB', accountNumber: 'LT000000000000000000' },
+      buyer: { name: 'Pirkėjas', email: 'pirkejas@example.com' },
+      lines: [
+        { description: LONG, qty: 5, unit, unitPrice: 13000, priceExact: 130, amount: 65000 },
+        { description: LONG, qty: 1234.5, unit, unitPrice: 10000, priceExact: 100, amount: 12345000 },
+      ],
+      vat, layout, openingBalance: null, issuedBy: 'Inga', lang: 'lt',
+    });
+    if (boxes.length < 15) fail(`${name}: only ${boxes.length} texts recorded - the overlap check is not looking at the document`);
+    for (let a = 0; a < boxes.length; a++) {
+      for (let b = a + 1; b < boxes.length; b++) {
+        const p = boxes[a], q = boxes[b];
+        if (!p.str.trim() || !q.str.trim() || p.page !== q.page || Math.abs(p.y - q.y) > 0.5) continue;
+        if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 0.1) {
+          fail(`${name}: ${JSON.stringify(p.str)} overlaps ${JSON.stringify(q.str)}`);
+        }
+      }
+    }
+    console.log(`overlap: ${name}, ${boxes.length} texts`);
+  }
 } finally {
   rmSync(out, { recursive: true, force: true });
 }
