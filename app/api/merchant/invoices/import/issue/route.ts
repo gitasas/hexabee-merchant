@@ -288,6 +288,8 @@ export async function POST(req: NextRequest) {
             description: l.description,
             qty: l.qty ?? null,
             amount: (l.amount / 100).toFixed(2),
+            unit: l.unit ?? null,
+            unit_price: l.unitPrice != null ? (l.unitPrice / 100).toFixed(2) : null,
           })),
           pdf: Buffer.from(rendered.bytes).toString('base64'),
         }),

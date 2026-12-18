@@ -141,6 +141,9 @@ export async function POST(req: NextRequest) {
           payment_purpose: doc.paymentPurpose ?? null,
           line_items: built.invoice.lines.map(l => ({
             description: l.description, qty: l.qty ?? null, amount: (l.amount / 100).toFixed(2),
+            // Kept so "Atnaujinti" reopens the line as issued: without them the
+            // form guessed "vnt." and "val." was lost on every correction.
+            unit: l.unit ?? null, unit_price: l.unitPrice != null ? (l.unitPrice / 100).toFixed(2) : null,
           })),
           pdf: Buffer.from(rendered.bytes).toString('base64'),
           keep_sent: (input as { keepSent?: boolean }).keepSent === true,
@@ -210,6 +213,8 @@ export async function POST(req: NextRequest) {
           description: l.description,
           qty: l.qty ?? null,
           amount: (l.amount / 100).toFixed(2),
+          unit: l.unit ?? null,
+          unit_price: l.unitPrice != null ? (l.unitPrice / 100).toFixed(2) : null,
         })),
         pdf: Buffer.from(rendered.bytes).toString('base64'),
       }),

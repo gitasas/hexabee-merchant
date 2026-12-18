@@ -35,6 +35,12 @@ export async function GET(req: NextRequest) {
     response_type: 'code',
     scope: 'openid email profile',
     access_type: 'online',
+    // ⚠️ Always ask which Google account. Without it Google signs in silently
+    // with whichever account the browser is on, and an address with no
+    // HexaBee login gets a brand-new empty merchant: a live merchant signed in
+    // with a personal Gmail on 2026-12-17, landed in a second empty account
+    // and was asked to register their business again.
+    prompt: 'select_account',
     state,
   });
 

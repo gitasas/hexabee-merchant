@@ -968,6 +968,21 @@ everything that renders it already handled null. To repair a row that is already
 wrong, use the admin's **Name / link** button (`PUT /api/admin/merchants/{id}/identity`)
 rather than asking the merchant to correct it.
 
+**Signing in with the wrong Google account creates a second merchant
+(2026-12-17).** The callback creates a merchant for any address with no login,
+so a live merchant who used a different Gmail landed in an empty account and
+was asked to register again, with no way out: onboarding had no logout and the
+login page bounced the session straight back. Google is now always asked to
+show the account chooser (`prompt: 'select_account'`), and onboarding prints
+the signed-in address with a sign-out link. Not fixed: the duplicate account
+itself still gets created, and is cleaned up by the operator.
+
+**"Atnaujinti" reopens a line with its own unit (2026-12-18).** Issued lines
+store `unit` and `unit_price` beside the amount; the edit form had only the
+amount and the quantity, so it guessed "vnt." and "val." was lost on every
+correction. The stored rate is used only when it multiplies out to the stored
+amount, so a hand-typed total still wins. Rows issued earlier carry neither.
+
 **Baltic onboarding also asks for payments per month and a phone (2026-09-30)**,
 both requested by Montonio's BD contact and both forwarded with the partner
 announcement in `notifyPartnerIfBaltic`. They are required in the form, written
