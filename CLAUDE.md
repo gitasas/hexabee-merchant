@@ -1196,6 +1196,20 @@ the same kind of thing - a rule that cannot be caught by a type check:
   back on either the card or the route. It was proven against three
   reintroduced faults, and its first run failed on a **comment** of its own
   that merely named `isStaff` - so it strips comments before looking.
+- **An order list can be issued: quantities and one total, no amounts
+  (2026-12-18).** Role `line_quantity` charges `quantity x unitPrice`; a school
+  sent one column per sock size with the prices only inside the total's formula,
+  and every row was refused. `suggestMapping` chooses it only when the sheet has
+  a total, quantity columns and NO amount, discount or balance column, and
+  `deriveUnitPrices` solves the prices from the rows (a single-item row gives a
+  price, the most common answer wins, a tie gives none).
+  - ⚠️ The merchant's own total still refuses every row the multiplication does
+    not reach. A price that cannot be solved is asked for (`no_price`).
+  - ⚠️ `withSavedRefinements` carries nothing onto such a column: last order's
+    price must not be charged on this order's item.
+  - ⚠️ An order list's tab needs a new name per order. `issue_key` is the tab
+    name plus the person, so a second order on a tab with the same name reads
+    as already issued.
 - ⚠️ **The issued invoice printed no quantity and no unit price at all, on
   every document, until 2026-11-03** - found by Gytis on a real invoice, not by
   any check here. The heading rule recognised a quantity column and marked it

@@ -796,6 +796,58 @@ try {
      imp.sheetHasRepeatedPayer(saidNo.ready), true);
   eq('and on the non-repeating one', imp.sheetHasRepeatedPayer(noRepeat.ready), false);
   console.log('merge decision: 9 checked');
+
+  // ── An order list: quantities and one total, no amounts (2026-12-18) ─────
+  //
+  // Baltijos licėjus' sock order. The prices lived only inside the formula of
+  // the total, so every row was refused: nothing on the sheet was an amount.
+  // Same shape, invented people.
+  const order = {
+    name: 'uzsakymas', unreadable: new Set(), grid: [
+      ['Vaikai Vardas, pavardė', 'Tėveliai', 'el paštas', 'Kojinės 28-30 vnt.', 'Kojinės 31-33 vnt.', 'Kojinės 37-40 vnt.', 'Iš viso mokėti'],
+      [null, null, null, null, null, null, null],
+      ['Jonas Jonaitis', 'Ona Jonaitienė', 'o@x.lt', null, 1, 1, 5.6],
+      ['Ieva Jonaitytė', 'Ona Jonaitienė', 'o@x.lt', 2, null, null, 5],
+      ['Petras Petraitis', 'Rūta Petraitienė', 'r@x.lt', null, 3, null, 7.5],
+      ['Asta Astaitė', 'Asta Astaitė', 'a@x.lt', null, null, 2, 6.2],
+      ['Klaida Klaidaitė', 'Nida Klaidienė', 'n@x.lt', null, 2, null, 9.99],
+    ],
+  };
+  const oCols = imp.suggestMapping(imp.readHeaders(order, 1), order.grid.slice(2));
+  eq('an order column is a charged quantity', oCols.D.role, 'line_quantity');
+  eq('its price is solved from a single-item row', oCols.D.unitPrice, 250);
+  eq('a mistyped total does not move a price', oCols.E.unitPrice, 250);
+  eq('a price only seen beside another item is solved too', oCols.F.unitPrice, 310);
+  eq('the unit leaves the description', oCols.D.description, 'Kojinės 28-30');
+  eq('and is printed as the unit', oCols.D.unit, 'vnt.');
+  const oMap = { sheet: 0, headerRow: 1, firstDataRow: 3, columns: oCols };
+  const oRes = imp.buildInvoices(order, oMap);
+  eq('two children of one parent are one invoice', oRes.ready.length, 3);
+  eq('...with every item on it', oRes.ready[0].lines.length, 3);
+  eq('...and the sum of both totals', oRes.ready[0].linesTotal, 1060);
+  eq('the quantity prints', pdf.quantityPrintable(oRes.ready[0].lines[0]), true);
+  eq('and so does the price', pdf.unitPricePrintable(oRes.ready[0].lines[0]), true);
+  eq('a total the prices do not reach is refused', oRes.refused.map(r => r.reason).join(), 'total_mismatch');
+  // A price nobody can work out is asked for, never invented.
+  const bare = imp.buildInvoices(order, {
+    ...oMap, columns: { ...oCols, F: { ...oCols.F, unitPrice: undefined } },
+  });
+  eq('no price is its own refusal', bare.refused.filter(r => r.reason === 'no_price').length, 2);
+  const word = imp.buildInvoices(
+    { ...order, grid: [order.grid[0], order.grid[1], ['A B', 'C D', 'c@x.lt', 'du', null, null, 5]] }, oMap);
+  eq('a quantity in words is refused', word.refused[0]?.reason, 'bad_amount');
+  // Last order's price must not be charged on this order's item.
+  const carried = imp.withSavedRefinements(oCols, {
+    ...oMap, columns: { ...oCols, D: { ...oCols.D, unitPrice: 999, description: 'Džemperis' } },
+  });
+  eq('a saved price never replaces the one in this file', carried.D.unitPrice, 250);
+  eq('nor a saved item name', carried.D.description, 'Kojinės 28-30');
+  // A sheet that does state amounts keeps its quantities as documentation.
+  const withAmount = imp.suggestMapping(
+    [{ col: 'A', label: 'Tėveliai' }, { col: 'B', label: 'Pietūs vnt.' }, { col: 'C', label: 'Pietūs 4,80 Eur' }, { col: 'D', label: 'Iš viso mokėti' }],
+    [['A B', 2, 9.6, 9.6], ['C D', 1, 4.8, 4.8]]);
+  eq('an amount column keeps the quantity beside it', withAmount.B.role, 'quantity');
+  console.log('order list: 17 checked');
 } finally {
   compiled.cleanup();
 }

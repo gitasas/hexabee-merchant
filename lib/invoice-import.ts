@@ -76,6 +76,20 @@ export type ColumnRole =
    * decides, per row.
    */
   | 'quantity'
+  /**
+   * A quantity that IS charged: the line is `quantity × unitPrice`.
+   *
+   * For a sheet that states how many of each item and one total, with the
+   * prices living only inside the total's formula - an order list, the shape
+   * Baltijos licėjus sent on 2026-12-18 (one column per sock size). There is
+   * no amount column to read, so rule 1 has nothing to protect here.
+   *
+   * ⚠️ **The merchant's own total is what keeps it honest.** Rule 2 still
+   * refuses any row where the multiplication does not land on their figure,
+   * so a wrong price cannot produce an invoice. Distinct from `quantity`,
+   * which stays documentation beside an amount the sheet already states.
+   */
+  | 'line_quantity'
   /** An already-computed amount. See rule 1 - this is the authority. */
   | 'line_amount'
   /** The same, subtracted. Their discount column holds a positive number. */
@@ -141,7 +155,10 @@ export type ColumnMapping = {
   /** Quantity column, printed beside the line. Documentation only - rule 1. */
   qtyFrom?: string;
   unit?: string;
-  /** Integer cents. Printed only when it multiplies out to the amount. */
+  /**
+   * Integer cents. Printed only when it multiplies out to the amount - except
+   * on a `line_quantity` column, where it is the price that is charged.
+   */
   unitPrice?: number;
 };
 
@@ -241,6 +258,8 @@ export type RefusalReason =
   | 'no_payer_name'
   | 'no_recipient'
   | 'bad_amount'
+  /** A charged quantity whose column has no unit price. */
+  | 'no_price'
   | 'bad_due_date'
   /**
    * ⚠️ A cell on this row has no readable value - a formula whose result was
@@ -320,7 +339,7 @@ export function toCents(cell: Cell): number | undefined {
   return Number.isFinite(n) ? Math.round(n * 100) : undefined;
 }
 
-/** A quantity cell, as a number for display. Never used in arithmetic. */
+/** A quantity cell, as a number. Charged only on a `line_quantity` column. */
 function toQty(cell: Cell): number | null {
   if (cell === null || cell === undefined || cell === '') return null;
   const n = typeof cell === 'number' ? cell : Number(String(cell).replace(',', '.'));
@@ -468,12 +487,12 @@ export function buildInvoices(sheet: Sheet, mapping: ImportMapping): ImportResul
     const row = sheet.grid[r] ?? [];
     const sheetRow = r + 1;
 
-    const payerName = text(cellAt(row, payerCol));
-    const subjectName = text(cellAt(row, subjectCol));
+    const payerName = text(cellAt(row, payerCol)).replace(/\s+/g, ' ');
+    const subjectName = text(cellAt(row, subjectCol)).replace(/\s+/g, ' ');
 
     let anyAmount = false;
     for (const [i, m] of cols) {
-      if (m.role !== 'line_amount' && m.role !== 'line_discount') continue;
+      if (m.role !== 'line_amount' && m.role !== 'line_discount' && m.role !== 'line_quantity') continue;
       if (text(row[i]) !== '') { anyAmount = true; break; }
     }
     const statedRaw = cellAt(row, totalCol);
@@ -533,7 +552,30 @@ export function buildInvoices(sheet: Sheet, mapping: ImportMapping): ImportResul
     // the merchant's own sheet has them, so the invoice reads like their sheet.
     const lines: InvoiceLine[] = [];
     let badAmount: string | null = null;
+    let noPrice: string | null = null;
     for (const [i, m] of [...cols.entries()].sort((a, b) => a[0] - b[0])) {
+      if (m.role === 'line_quantity') {
+        const raw = row[i] ?? null;
+        if (text(raw) === '') continue;
+        const qty = toQty(raw);
+        if (qty === null || qty < 0) {
+          badAmount = `${m.col}${sheetRow}: „${text(raw)}" nėra kiekis`;
+          break;
+        }
+        if (qty === 0) continue;
+        if (m.unitPrice == null || !(m.unitPrice > 0)) {
+          noPrice = `${m.col} - nenurodyta vieneto kaina`;
+          break;
+        }
+        lines.push({
+          description: m.description || m.col,
+          amount: Math.round(qty * m.unitPrice),
+          qty,
+          unit: m.unit ?? null,
+          unitPrice: m.unitPrice,
+        });
+        continue;
+      }
       if (m.role !== 'line_amount' && m.role !== 'line_discount') continue;
       const cents = toCents(row[i] ?? null);
       if (cents === undefined) {
@@ -566,6 +608,11 @@ export function buildInvoices(sheet: Sheet, mapping: ImportMapping): ImportResul
     }
     if (badAmount) {
       refused.push({ sheetRow, label, reason: 'bad_amount', detail: badAmount });
+      continue;
+    }
+
+    if (noPrice) {
+      refused.push({ sheetRow, label, reason: 'no_price', detail: noPrice });
       continue;
     }
 
@@ -1061,7 +1108,11 @@ export function withSavedRefinements(
   const out: Record<string, ColumnMapping> = {};
   for (const [col, col_] of Object.entries(detected)) {
     const prev = stored.columns[col];
-    out[col] = prev && prev.role === col_.role
+    // ⚠️ Nothing is carried onto a charged quantity. Its price came out of
+    // THIS file and is what will be charged, and the heading is the item's
+    // own name - last month's price or item on this month's column would be a
+    // wrong invoice rather than a lost decoration.
+    out[col] = prev && prev.role === col_.role && col_.role !== 'line_quantity'
       ? {
           ...col_,
           description: prev.description ?? col_.description,
@@ -1096,6 +1147,53 @@ export function stripCurrency(label: string): string {
  * for the bare-currency fallback; every named role above it wins first.
  */
 const NOT_A_CHARGE = /likut|permok|įsiskolin|isiskolin|komentar|pastab|comment|note|įplauk|iplauk|apmokėt|apmoket|sumokėt|sumoket|\bpaid\b|received|avans|advance|prepa/;
+
+/**
+ * The unit prices behind a sheet that states quantities and one total.
+ *
+ * Solved from the merchant's own rows: a row with a single item gives that
+ * item's price outright, and each price found turns another row into such a
+ * row. The most common answer wins, so one mistyped total does not set a
+ * price; a tie sets none. Returned by 0-based column index, integer cents.
+ *
+ * ⚠️ A price it cannot find is simply absent - the merchant is then asked for
+ * it - and every price it does find still has to satisfy rule 2 row by row.
+ */
+export function deriveUnitPrices(
+  rows: Cell[][], qtyIdx: number[], totalIdx: number
+): Map<number, number> {
+  const known = new Map<number, number>();
+  for (;;) {
+    const votes = new Map<number, Map<number, number>>();
+    for (const row of rows) {
+      const total = toCents(row[totalIdx] ?? null);
+      if (total === undefined || total <= 0) continue;
+      let rest = total;
+      const open: { i: number; qty: number }[] = [];
+      for (const i of qtyIdx) {
+        const qty = toQty(row[i] ?? null);
+        if (qty === null || qty <= 0) continue;
+        const price = known.get(i);
+        if (price === undefined) open.push({ i, qty });
+        else rest -= Math.round(price * qty);
+      }
+      if (open.length !== 1 || rest <= 0) continue;
+      const price = Math.round(rest / open[0].qty);
+      if (price <= 0 || Math.round(price * open[0].qty) !== rest) continue;
+      const v = votes.get(open[0].i) ?? new Map<number, number>();
+      v.set(price, (v.get(price) ?? 0) + 1);
+      votes.set(open[0].i, v);
+    }
+    let found = false;
+    for (const [i, v] of votes) {
+      const ranked = [...v.entries()].sort((a, b) => b[1] - a[1]);
+      if (ranked.length > 1 && ranked[0][1] === ranked[1][1]) continue;
+      known.set(i, ranked[0][0]);
+      found = true;
+    }
+    if (!found) return known;
+  }
+}
 
 /**
  * A first guess at what each column means, from its heading.
@@ -1293,6 +1391,31 @@ export function suggestMapping(
           ...(commentsCol && /kita|other|papildom|extra/.test(label)
             ? { descriptionFrom: commentsCol }
             : {}),
+        };
+      }
+    }
+
+    // ⚠️ Quantities and a total, and not one amount column: the sheet is an
+    // order list and the quantities ARE the charge. Last on purpose - only
+    // once nothing above has claimed an amount - and never beside a balance,
+    // where the total is not the sum of the items.
+    const roles = Object.values(columns).map(c => c.role);
+    const totalCol = headers.find(h => columns[h.col]?.role === 'total_check')?.col;
+    const qtyHeads = headers.filter(h => columns[h.col]?.role === 'quantity');
+    const otherMoney = ['line_amount', 'line_discount', 'opening_balance', 'advance_before', 'advance_after'];
+    if (totalCol && qtyHeads.length && !roles.some(r => otherMoney.includes(r))) {
+      const prices = deriveUnitPrices(
+        dataRows, qtyHeads.map(h => colToIndex(h.col) - 1), colToIndex(totalCol) - 1
+      );
+      for (const h of qtyHeads) {
+        const price = prices.get(colToIndex(h.col) - 1);
+        columns[h.col] = {
+          ...columns[h.col],
+          role: 'line_quantity',
+          // "Kojinės 28-30 vnt." - the unit is printed in its own column.
+          description: stripCurrency(h.label.replace(/[\s,(]*\b(?:vnt|qty)\b\.?\)?\s*$/i, ''))
+            || h.label.trim(),
+          ...(price ? { unitPrice: price } : {}),
         };
       }
     }
