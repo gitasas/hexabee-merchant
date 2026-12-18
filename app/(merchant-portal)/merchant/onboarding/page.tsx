@@ -41,6 +41,7 @@ function countryOptions(current?: string | null) {
 const MONTONIO_COUNTRIES = new Set(['EE', 'LV', 'LT', 'FI', 'PL']);
 
 type Profile = {
+  login_email?: string | null;
   stripe_account_id: string | null;
   business_country: string | null;
   business_name: string | null;
@@ -249,6 +250,27 @@ export default function OnboardingPage() {
         <img src="/hexabee-logo.svg" alt="HexaBee" style={{ height: 80, display: 'block', margin: '0 auto 20px' }} />
         <h1 style={s.title}>{t.onboarding.title}</h1>
         <p style={s.sub}>{t.onboarding.sub}</p>
+        {/* ⚠️ Who is signed in, and a way out. A person who already has an
+            account under another address lands here when they sign in with
+            the wrong one (a new, empty merchant is created for it), and this
+            page used to offer no logout at all - every way back to the login
+            page bounced them here again. */}
+        {profile.login_email && (
+          <p style={{ ...s.sub, fontSize: 13, marginTop: -8 }}>
+            {t.onboarding.signedInAs} <strong>{profile.login_email}</strong>.{' '}
+            {t.onboarding.wrongAccount}{' '}
+            <button
+              type="button"
+              onClick={async () => {
+                await fetch('/api/merchant/auth/logout', { method: 'POST' });
+                window.location.href = '/merchant/login';
+              }}
+              style={{ background: 'none', border: 'none', padding: 0, color: '#b45309', textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
+            >
+              {t.onboarding.signOut}
+            </button>
+          </p>
+        )}
 
         {/* Step indicators */}
         <div style={s.stepsRow}>

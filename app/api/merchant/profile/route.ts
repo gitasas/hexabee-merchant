@@ -91,6 +91,10 @@ export async function GET() {
     montonio_sandbox_available: montonioSandboxAvailable,
     inbound_domain: inboundDomain,
     role,
+    // The address this person signed in with - not merchants.email, which is
+    // history. Onboarding shows it so someone who already has an account under
+    // another address sees at once that they are in the wrong one.
+    login_email: session.email,
   });
 }
 

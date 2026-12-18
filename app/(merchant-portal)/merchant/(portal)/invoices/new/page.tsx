@@ -73,7 +73,7 @@ export default function NewInvoicePage() {
         setPayerPhone(d.payer_phone ?? '');
         if (d.issue_date) setIssueDate(d.issue_date);
         setDueDate(d.due_date ?? '');
-        const ls: Line[] = (d.line_items ?? []).map((it: { description?: string; qty?: number | null; amount?: string | number }) => {
+        const ls: Line[] = (d.line_items ?? []).map((it: { description?: string; qty?: number | null; amount?: string | number; unit?: string | null; unit_price?: string | null }) => {
           const amount = it.amount == null ? '' : String(it.amount);
           const qty = it.qty ? String(it.qty) : '';
           // The ledger keeps the line total, not the rate; it is recovered only
@@ -83,7 +83,18 @@ export default function NewInvoicePage() {
           // When the rate is recovered the amount is left blank, so changing the
           // quantity or the price recalculates the line; a typed amount would
           // otherwise win and the edit would silently change nothing.
-          return { description: it.description ?? '', qty, unit: qty ? 'vnt.' : '', unitPrice: per, amount: per ? '' : amount };
+          // ⚠️ The unit and the rate as issued, when the row carries them (rows
+          // issued from 2026-12-18). Older rows have neither, and for those the
+          // unit stays a guess - "val." on AUK2612166 came back as "vnt.".
+          const unit = it.unit ?? (qty ? 'vnt.' : '');
+          // The stored rate is trusted only when it multiplies out to the stored
+          // amount: the amount field is then left blank and recalculated, so a
+          // hand-typed total that differs from qty x rate must keep winning.
+          const stored = it.unit_price != null ? Math.round(Number(it.unit_price) * 100) : NaN;
+          const rate = it.qty && Number.isFinite(stored) && Math.round(Number(it.qty) * stored) === cents
+            ? (stored / 100).toFixed(2)
+            : per;
+          return { description: it.description ?? '', qty, unit, unitPrice: rate, amount: rate ? '' : amount };
         });
         if (ls.length) setLines(ls);
       })
