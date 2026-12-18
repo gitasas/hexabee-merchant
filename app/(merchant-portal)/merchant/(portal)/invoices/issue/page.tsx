@@ -47,7 +47,7 @@ type Msg = { ok: boolean; text: (t: Dict) => string };
  */
 type ColumnRole =
   | 'ignore' | 'payer_name' | 'payer_email' | 'payer_email_cc' | 'payer_phone'
-  | 'subject_name' | 'quantity'
+  | 'subject_name' | 'quantity' | 'line_quantity'
   | 'line_amount' | 'line_discount' | 'opening_balance'
   | 'advance_before' | 'advance_after'
   | 'total_check' | 'due_date' | 'reference';
@@ -133,14 +133,15 @@ type Preview = {
 
 const ROLES: ColumnRole[] = [
   'ignore', 'payer_name', 'payer_email', 'payer_email_cc', 'payer_phone',
-  'subject_name', 'quantity',
+  'subject_name', 'quantity', 'line_quantity',
   'line_amount', 'line_discount', 'opening_balance',
   'advance_before', 'advance_after',
   'total_check', 'due_date', 'reference',
 ];
 
 /** A line role carries a description and may carry a quantity and a rate. */
-const isLineRole = (r: ColumnRole) => r === 'line_amount' || r === 'line_discount';
+const isLineRole = (r: ColumnRole) =>
+  r === 'line_amount' || r === 'line_discount' || r === 'line_quantity';
 
 const money = (cents: number, currency: string, locale: string) =>
   new Intl.NumberFormat(locale, { style: 'currency', currency }).format(cents / 100);
@@ -536,6 +537,10 @@ export default function IssueInvoicesPage() {
                                     value={m.description ?? ''}
                                     onChange={e => setCol(h.col, { description: e.target.value })}
                                   />
+                                  {/* A charged quantity is its own quantity and
+                                      its heading names the item, so neither
+                                      picker applies to it. */}
+                                  {m.role !== 'line_quantity' && (<>
                                   {/* The description may come from another
                                       column instead - a comments column is how
                                       this merchant labels their "other" line. */}
@@ -567,6 +572,7 @@ export default function IssueInvoicesPage() {
                                       </option>
                                     ))}
                                   </select>
+                                  </>)}
                                   <input
                                     className="hb-input"
                                     placeholder={t.issue.colUnit}
