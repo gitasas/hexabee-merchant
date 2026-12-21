@@ -18,6 +18,12 @@ type Status = {
   partner: string | null; warnings: number; sent: number; email_waiting: number; sms_waiting: number;
   email_failed: number; sms_failed: number; not_sent: number; next_ready_at: string | null;
   ready_payers: number; ready_invoices: number; ready_total: string; handed: number; sms_configured: boolean;
+  // Absent while the backend is one deploy behind.
+  direct_payments?: DirectPayment[];
+};
+type DirectPayment = {
+  id: string; invoice_number: string | null; payer_name: string | null;
+  amount: string; currency: string; paid_on: string | null; deadline: string;
 };
 type Offer = { key: string; name: string; requested_at: string | null; plan: Plan };
 type Msg = { ok: boolean; text: (t: Dict) => string };
@@ -28,7 +34,7 @@ export default function CollectionCard({ onChange }: { onChange: () => void }) {
   const { t } = useLang();
   const [plan, setPlan] = useState<Plan | null>(null);
   const [status, setStatus] = useState<Status | null>(null);
-  const [busy, setBusy] = useState<null | 'prepare' | 'email' | 'sms' | 'download' | 'handed'>(null);
+  const [busy, setBusy] = useState<null | 'prepare' | 'email' | 'sms' | 'download' | 'handed' | 'paid'>(null);
   const [confirm, setConfirm] = useState<null | 'email' | 'sms' | 'handed'>(null);
   const [progress, setProgress] = useState<{ sent: number; remaining: number } | null>(null);
   const [downloadedIds, setDownloadedIds] = useState<string[] | null>(null);
@@ -199,10 +205,47 @@ export default function CollectionCard({ onChange }: { onChange: () => void }) {
     }
   }
 
+  async function resolvePaid(id: string, how: 'reported' | 'collector') {
+    setBusy('paid');
+    setMsg(null);
+    try {
+      const d = await post('paid', { invoice_id: id, how });
+      if (!d) { setMsg({ ok: false, text: tt => tt.collection.error }); return; }
+      setStatus(d.status);
+      setMsg({ ok: true, text: tt => tt.collection.paidSaved });
+    } catch {
+      setMsg({ ok: false, text: tt => tt.collection.error });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="hb-card">
       <h2 className="hb-card-title">{t.collection.title}</h2>
       <p className="hb-card-sub">{t.collection.sub(partner)}</p>
+
+      {/* A contract duty with a deadline, so it comes before everything else. */}
+      {(status.direct_payments?.length ?? 0) > 0 && (
+        <div style={{ margin: '12px 0 16px' }}>
+          <p className="hb-alert-text"><strong>{t.collection.paidTitle(partner)}</strong></p>
+          <p className="hb-note">{t.collection.paidSub(partner)}</p>
+          {status.direct_payments!.map(p => (
+            <div key={p.id} style={{ marginTop: 12 }}>
+              <p><strong>{p.invoice_number}</strong> · {p.payer_name ?? '-'} · {p.amount} {p.currency}</p>
+              <p className="hb-note">{t.collection.paidLine(p.paid_on ?? '-', p.deadline)}</p>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 6 }}>
+                <button type="button" className="hb-btn sm" onClick={() => resolvePaid(p.id, 'reported')} disabled={!!busy}>
+                  {t.collection.paidReported}
+                </button>
+                <button type="button" className="hb-btn sm" onClick={() => resolvePaid(p.id, 'collector')} disabled={!!busy}>
+                  {t.collection.paidFromCollector(partner)}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
 
       <p className="hb-note">{t.collection.plan(plan.payers, plan.invoices, plan.total)}</p>
       {plan.payers > 0 && (
