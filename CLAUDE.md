@@ -457,7 +457,7 @@ because payments, receipts and tickets name the link. If that read fails it
 disables - the safe direction. The backend's `?hard=true` re-checks
 `used_count` itself. Disabled links are hidden until "Rodyti išjungtas".
 
-## Debt collection card (2026-12-11, staging)
+## Debt collection card (2026-12-11, production 2026-12-21)
 
 `invoices/CollectionCard.tsx` + `/api/merchant/collection` (summary),
 `/[action]` (prepare, send, send-sms, handed) and `/export?kind=handover|evidence`
@@ -467,6 +467,11 @@ disables - the safe direction. The backend's `?hard=true` re-checks
 the collector to the debtor. ⚠️ "Mark as handed over" sends back the warning
 ids from the download's `X-Warning-Ids` header, never "everything ready now" -
 a warning that ripened after the download was not in the file.
+
+A handed-over invoice that is then paid (2026-12-21, staging) appears at the
+top of the card with its reporting deadline and two answers, `/paid` with
+`reported` or `collector`. The invoice row carries a "Handed to collection"
+mark from `collection_handed_at`.
 Before a partner is set, the same card shows the **offer** (`d.offer` from the
 summary) to an LT merchant with overdue invoices: consent checkbox, then
 `POST /api/merchant/collection/request`, which sends `consent` and the

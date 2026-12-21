@@ -32,6 +32,7 @@ type InvoiceRow = {
   // The payment notice an older invoice is collected under; such a row goes
   // out inside the notice, never on its own.
   notice_id: string | null;
+  collection_handed_at: string | null;
 };
 
 // Columns the backend adds by migration. This app can deploy first, and then the
@@ -54,6 +55,7 @@ const OPTIONAL: Record<string, string> = {
   // 'upload' would put every BCC row back in it.
   source: 'NULL::text AS source',
   notice_id: 'NULL::uuid AS notice_id',
+  collection_handed_at: 'NULL::timestamp AS collection_handed_at',
 };
 
 // Optional columns that are selected as an expression rather than by name.

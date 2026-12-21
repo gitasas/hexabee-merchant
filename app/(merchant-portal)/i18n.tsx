@@ -311,6 +311,8 @@ const en = {
     // HexaBee payment stands behind it and it is not on our invoice.
     paidFromAccounting: 'Closed from your accounting',
     claimedBadge: 'Customer says paid',
+    handedBadge: 'Handed to collection',
+    handedOn: (d: string) => `Handed over ${d}. Reminders are stopped.`,
     claimedOn: (date: string) => `Customer said they had paid on ${date}`,
     claimedAlert: (n: number) =>
       `${n} invoice${n === 1 ? '' : 's'} your customer says ${n === 1 ? 'has' : 'have'} already been paid`,
@@ -1002,6 +1004,12 @@ const en = {
     confirmHanded: 'Mark these debts as handed over? Our reminders stop for them; if a payer pays you directly afterwards, tell the collector within 7 working days.',
     handedDone: (w: number, i: number) => `${w} payers (${i} invoices) marked as handed over.`,
     evidence: 'Download the warning log (proof of what was sent)',
+    paidTitle: (partner: string) => `Paid after the handover - tell ${partner}`,
+    paidSub: (partner: string) => `If the payer paid you directly, your contract asks you to tell ${partner} within 7 working days, and their fee still applies. If ${partner} transferred the money to you, there is nothing to report.`,
+    paidLine: (paid: string, deadline: string) => `Paid ${paid}. Report by ${deadline}.`,
+    paidReported: 'I have told them',
+    paidFromCollector: (partner: string) => `${partner} sent the money`,
+    paidSaved: 'Saved.',
     offerTitle: (partner: string) => `Hand overdue debts to ${partner}`,
     offerSub: (partner: string) => `If a customer does not pay even after reminders, ${partner} can collect the debt for you. You sign their contract directly; HexaBee then sends the warnings the law requires and prepares the list for them. Standard price stated by ${partner}: 10 % of the debt recovered and 50 % of late interest recovered - nothing if nothing is recovered.`,
     offerOverdue: (payers: number, invoices: number, total: string) => `Overdue right now: ${payers} payers, ${invoices} invoices, ${total} EUR.`,
@@ -1623,6 +1631,8 @@ const lt: Dict = {
     paidViaHexabee: 'Apmokėta per HexaBee',
     paidFromAccounting: 'Uždaryta pagal Jūsų apskaitą',
     claimedBadge: 'Klientas teigia apmokėjęs',
+    handedBadge: 'Perduota išieškoti',
+    handedOn: (d: string) => `Perduota ${d}. Priminimai nebesiunčiami.`,
     claimedOn: (date: string) => `Klientas pranešė apmokėjęs ${date}`,
     claimedAlert: (n: number) =>
       `${n} ${ltPlural(n, ['sąskaitą', 'sąskaitas', 'sąskaitų'])} klientai nurodo jau apmokėję`,
@@ -2289,6 +2299,12 @@ const lt: Dict = {
     confirmHanded: 'Pažymėti šias skolas kaip perduotas? Priminimai joms nebesiunčiami. Jei mokėtojas po to sumokės tiesiai jums, per 7 darbo dienas praneškite išieškojimo įmonei.',
     handedDone: (w: number, i: number) => `Pažymėta kaip perduota: ${w} ${ltPlural(w, ['mokėtojas', 'mokėtojai', 'mokėtojų'])} (${i} ${ltPlural(i, ['sąskaita', 'sąskaitos', 'sąskaitų'])}).`,
     evidence: 'Atsisiųsti įspėjimų žurnalą (įrodymas, kas išsiųsta)',
+    paidTitle: (partner: string) => `Apmokėta po perdavimo - praneškite ${partner}`,
+    paidSub: (partner: string) => `Jei mokėtojas sumokėjo tiesiai jums, pagal sutartį apie tai reikia pranešti ${partner} per 7 darbo dienas, o jų mokestis vis tiek taikomas. Jei pinigus jums pervedė ${partner}, pranešti nereikia.`,
+    paidLine: (paid: string, deadline: string) => `Apmokėta ${paid}. Pranešti iki ${deadline}.`,
+    paidReported: 'Jau pranešiau',
+    paidFromCollector: (partner: string) => `Pinigus pervedė ${partner}`,
+    paidSaved: 'Išsaugota.',
     offerTitle: (partner: string) => `Perduoti vėluojančias skolas ${partner}`,
     offerSub: (partner: string) => `Jei klientas nesumoka net po priminimų, skolą už jus gali išieškoti ${partner}. Sutartį pasirašote tiesiogiai su jais, o HexaBee išsiunčia įstatymo reikalaujamus įspėjimus ir paruošia jiems sąrašą. ${partner} nurodyta standartinė kaina: 10 % išieškotos skolos ir 50 % išieškotų delspinigių - jei nieko neišieškoma, nieko nemokate.`,
     offerOverdue: (payers: number, invoices: number, total: string) =>

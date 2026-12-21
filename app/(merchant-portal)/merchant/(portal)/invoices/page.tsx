@@ -105,6 +105,8 @@ type Invoice = {
   // The payer told us, from a reminder email, that they had already paid. It
   // stops the automatic reminders without asserting the invoice is settled.
   payer_claimed_at: string | null;
+  // Handed to the debt collector (CollectionCard); our reminders have stopped.
+  collection_handed_at?: string | null;
   created_at: string;
   reminders_sent: number | null;
   last_reminder_at: string | null;
@@ -1736,6 +1738,12 @@ export default function MerchantInvoicesPage() {
                                 rivile: t.invoices.paidFromAccounting,
                                 statement: t.invoices.paidFromStatement,
                               }[paidSourceKey(inv.paid_source)]}
+                            </p>
+                          )}
+                          {inv.collection_handed_at && (
+                            <p className="hb-note" style={{ color: '#b45309' }}
+                               title={t.invoices.handedOn(formatDate(inv.collection_handed_at))}>
+                              {t.invoices.handedBadge}
                             </p>
                           )}
                           {inv.status === 'issued' && inv.payer_claimed_at && (
