@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { queryOne } from '@/lib/db';
 import { refreshEstoPayment } from '@/lib/esto';
+import { leadForReceipt } from '@/lib/payer-lead';
 
 /**
  * Receipt data for a payment that did not go through Stripe.
@@ -158,6 +159,12 @@ export async function GET(
       }
     }
 
+    // The question after a payment. Masked address only: this route is public.
+    const lead = await leadForReceipt(paymentId).catch(err => {
+      console.warn('[receipt] lead lookup failed', String(err));
+      return null;
+    });
+
     const amountTotal = row.amount != null ? Math.round(Number(row.amount) * 100) : null;
     // What the payer was charged on top of the invoice. Rows written before the
     // column existed have null here, and the receipt then shows the total only
@@ -201,6 +208,7 @@ export async function GET(
         merchant_slug: row.merchant_slug ?? '',
       },
       customer_details: null,
+      lead,
     });
   } catch (err) {
     console.error('[receipt] lookup failed', String(err));

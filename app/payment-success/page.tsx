@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
+import PayerLead from './PayerLead';
 import { PayLangProvider, usePayLang, PayLangToggle } from '../pay/i18n';
 
 type SessionData = {
@@ -15,6 +16,8 @@ type SessionData = {
   // Stripe session, where the gross-up is baked into the amount and not recorded.
   payer_fee?: number | null;
   invoice_amount?: number | null;
+  // Null for Stripe: the plain share block shows instead.
+  lead?: { email: string | null; asked: boolean } | null;
   metadata: Record<string, string>; // ticket_quantity arrives as a number
   customer_details: { email?: string | null; name?: string | null } | null;
 };
@@ -509,12 +512,16 @@ function PaymentSuccessContent() {
                 asking (Gytis, 2026-10-07). */}
             {isPaid && (
               <div style={{ marginTop: 24, paddingTop: 18, borderTop: '1px solid var(--border)' }}>
+                {session?.lead && paymentId ? (
+                  <PayerLead paymentId={paymentId} email={session.lead.email} asked={session.lead.asked} />
+                ) : (<>
                 <p style={{ margin: '0 0 4px', fontSize: 14, fontWeight: 600 }}>
                   {t.successPage.referTitle}
                 </p>
                 <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
                   {t.successPage.referBody}
                 </p>
+                </>)}
                 <button
                   type="button"
                   onClick={async () => {
