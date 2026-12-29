@@ -3,7 +3,8 @@ import { getSession } from '@/lib/merchant-auth';
 import { liveRole, seesTotals } from '@/lib/merchant-role';
 import { query, queryOne } from '@/lib/db';
 import { ACCOUNTING_HEADERS, accountingRows, type IssuedRow, type FeeDocRow } from '@/lib/accounting-export';
-import { PLATFORM_FEE_EUR, ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
+import { ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
+import { montonioFeeEur, REDUCED_FEE_SQL } from '@/lib/hexabee-fee';
 import { paidSourceKey, type PaidSource } from '@/lib/paid-source';
 
 /**
@@ -62,6 +63,7 @@ type PaymentRow = {
   status: string;
   created_at: string;
   payer_fee: string | null;
+  reduced_fee: boolean;
 };
 
 type InvoiceRow = {
@@ -87,7 +89,7 @@ const METHOD_LABELS: Record<string, string> = {
 };
 
 // The Montonio rail does not use calculateHexabeeFee at all: the merchant pays
-// Montonio directly, and HexaBee invoices a flat EUR 0.39 per paid invoice
+// Montonio directly, and HexaBee invoices a flat fee (lib/hexabee-fee.ts)
 // monthly in arrears. That is the number a merchant needs to see per row, or
 // HexaBee's monthly invoice has nothing in their books to reconcile against.
 const MONTONIO_METHODS = new Set(['montonio_bank', 'montonio_card']);
@@ -101,8 +103,8 @@ const MONTONIO_METHODS = new Set(['montonio_bank', 'montonio_card']);
  * This is the accounting export - a wrong number here lands in the merchant's
  * books, so it must be updated in the same change as calculateHexabeeFee.
  */
-function hexabeeFee(amount: number, currency: string, method: string): number {
-  if (MONTONIO_METHODS.has(method)) return PLATFORM_FEE_EUR;
+function hexabeeFee(amount: number, currency: string, method: string, reduced: boolean): number {
+  if (MONTONIO_METHODS.has(method)) return montonioFeeEur(reduced);
   // ESTO: the merchant covers the 0,49 EUR on this method and HexaBee invoices
   // it monthly. The payer was charged nothing on top, so Gross is the invoice.
   if (method === 'esto') return ESTO_MERCHANT_FEE_EUR;
@@ -157,8 +159,10 @@ export async function GET(req: NextRequest) {
   const type = rawType === 'invoices' || rawType === 'accounting' ? rawType : 'payments';
   const useSemicolon = params.get('delimiter') !== 'comma';
   const delimiter = useSemicolon ? ';' : ',';
-  const decimal = (n: number) => {
-    const text = n.toFixed(2);
+  // Three decimals only where the reduced fee needs them (0,369): rounded per
+  // row, a month of them would not add up to our invoice.
+  const decimal = (n: number, places = 2) => {
+    const text = n.toFixed(places);
     return useSemicolon ? text.replace('.', ',') : text;
   };
 
@@ -277,7 +281,8 @@ export async function GET(req: NextRequest) {
     }
 
     const rows = await query<PaymentRow>(
-      `SELECT provider, provider_payment_id, amount, currency, reference, status, created_at, payer_fee
+      `SELECT provider, provider_payment_id, amount, currency, reference, status, created_at, payer_fee,
+              ${REDUCED_FEE_SQL}
        FROM merchant_payments
        WHERE ${where}
        ORDER BY created_at DESC
@@ -293,7 +298,8 @@ export async function GET(req: NextRequest) {
         const isMontonio = MONTONIO_METHODS.has(method);
         const gross = Number(r.amount ?? 0);
         // Fees are only charged on payments that actually completed
-        const fee = r.status === 'paid' ? hexabeeFee(gross, r.currency ?? 'EUR', method) : 0;
+        const fee = r.status === 'paid' ? hexabeeFee(gross, r.currency ?? 'EUR', method, r.reduced_fee) : 0;
+        const places = r.status === 'paid' && r.reduced_fee ? 3 : 2;
         // What the payer was charged on top of the invoice. Known exactly on
         // the Montonio rail (stored with the payment); on Stripe a grossed-up
         // amount is not recorded separately, so the columns stay blank rather
@@ -310,9 +316,9 @@ export async function GET(req: NextRequest) {
           payerFee != null ? decimal(gross - payerFee) : '',
           payerFee != null ? decimal(payerFee) : '',
           decimal(gross),
-          decimal(fee),
+          decimal(fee, places),
           isMontonio || isEsto ? 'invoiced monthly' : 'deducted',
-          decimal(gross - fee),
+          decimal(gross - fee, places),
           r.currency ?? '',
         ];
       }),

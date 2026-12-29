@@ -168,6 +168,13 @@ other. `merchant_payments.payer_fee` records what the payer was charged on top
 (€0.49 or €0.39 by fee mode), so `Invoice amount` = `Gross` − `Payer fee` is
 exact; on Stripe those two columns stay blank rather than guess at a gross-up.
 
+**Some merchants are charged €0.369 per bank payment** (`merchants.absorb_montonio_vat`,
+set by the operator): Montonio adds VAT to its €0.10 and they cannot reclaim it.
+`lib/hexabee-fee.ts` holds the portal's copy of the price and
+`npm run verify:hexabee-fee` pins it to the figures our invoices use. An
+already invoiced month keeps the price it was invoiced at. The CSV prints three
+decimals on those rows so that a month adds up to the invoice.
+
 **Fee mode applies on the Montonio rail too**, and none of the above maths does.
 There the fee is flat, it is €0.49, and `/api/payment/montonio` decides - nowhere
 else - whether the payer is charged it at all:
