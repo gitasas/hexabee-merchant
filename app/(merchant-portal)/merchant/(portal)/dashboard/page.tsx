@@ -6,7 +6,8 @@ import { CHECKOUT_URL } from '@/lib/checkout-url';
 import ExportCard from '../../../ExportCard';
 import { useLang } from '../../../i18n';
 import { isOnboardingComplete } from '@/lib/onboarding';
-import { PLATFORM_FEE_EUR, ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
+import { ESTO_MERCHANT_FEE_EUR } from '@/app/pay/methods';
+import { montonioFeesTotal } from '@/lib/hexabee-fee';
 
 type Payment = {
   id: string;
@@ -16,6 +17,7 @@ type Payment = {
   reference: string | null;
   status: string;
   created_at: string;
+  reduced_fee?: boolean | null;
 };
 
 type Invoice = {
@@ -183,16 +185,16 @@ export default function MerchantDashboardPage() {
   // (GBP) / 2.9% + 0.25 (other currencies). Computed in minor units like the
   // backend. `provider` holds the payment method type, not the PSP - the
   // 'stripe' fallback is legacy rows written before that changed.
+  // Montonio payments carry a flat platform fee, invoiced by HexaBee monthly
+  // rather than deducted - but it is still the merchant's cost, and the total
+  // here is what their monthly invoices say.
+  const isMontonio = (p: Payment) => p.provider === 'montonio_bank' || p.provider === 'montonio_card';
+  const montonioPaid = paidPayments.filter(isMontonio);
   const feeByCurrency = paidPayments.reduce<Record<string, number>>((acc, p) => {
     const cur = p.currency || currency;
     const method = p.provider === 'stripe' ? 'card' : (p.provider ?? 'card');
-    // Montonio payments carry a flat EUR 0.39 platform fee, invoiced by HexaBee
-    // monthly rather than deducted - but it is still the merchant's cost per
-    // paid invoice, and the total here is what their monthly invoice will say.
-    if (method === 'montonio_bank' || method === 'montonio_card') {
-      acc[cur] = (acc[cur] ?? 0) + PLATFORM_FEE_EUR;
-      return acc;
-    }
+    // Added below, together: rounded per month, as our invoices are.
+    if (isMontonio(p)) return acc;
     // ESTO: 0,49 EUR, covered by the merchant and invoiced monthly by HexaBee.
     if (method === 'esto') {
       acc[cur] = (acc[cur] ?? 0) + ESTO_MERCHANT_FEE_EUR;
@@ -212,6 +214,10 @@ export default function MerchantDashboardPage() {
     acc[cur] = (acc[cur] ?? 0) + feeMinor / 100;
     return acc;
   }, {});
+  if (montonioPaid.length > 0) {
+    const cur = montonioPaid[0].currency || currency;
+    feeByCurrency[cur] = (feeByCurrency[cur] ?? 0) + montonioFeesTotal(montonioPaid);
+  }
 
   const renderAmounts = (totals: Record<string, number>) => {
     const entries = Object.entries(totals);

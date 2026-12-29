@@ -22,4 +22,5 @@ next-env.d.ts
 .verify-invoice-pdf/
 .verify-invoice-import/
 .verify-tmp/
+.verify-hexafee/
 .verify-notice/
