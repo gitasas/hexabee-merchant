@@ -23,4 +23,5 @@ next-env.d.ts
 .verify-invoice-import/
 .verify-tmp/
 .verify-hexafee/
+.verify-mask/
 .verify-notice/

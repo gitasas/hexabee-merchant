@@ -1340,3 +1340,11 @@ unused `return_url` in `/api/payment/montonio` and unused `MONTONIO_METHODS` /
 `montonioVisible` imports in `app/pay/[slug]/page.tsx`. They predate
 2026-10-15 and are noted here so a red lint is not mistaken for something a
 new change broke. Clear them when next in those files.
+
+## The question on the receipt page (2026-12-29)
+
+After a paid non-Stripe payment `/payment-success` asks whether the payer issues
+invoices too (`PayerLead.tsx`, wording in `lib/mask-email.ts`, stored with the
+request). ⚠️ The page is public: `/api/payment/receipt` returns only a **masked**
+address and `/api/payment/lead` reads the full one again server-side. Never
+return the full address. `npm run verify:mask-email`.

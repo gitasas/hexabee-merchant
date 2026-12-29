@@ -197,6 +197,14 @@ const en = {
     // Asked here and nowhere else: the payer has just succeeded and is holding
     // a receipt. The same line used to sit on the checkout page, where it
     // competed with the one action we wanted (2026-10-07).
+    // The question itself lives in lib/mask-email.ts (LEAD_TEXT): it is stored
+    // with the request as what the payer agreed to.
+    leadTo: (email: string) => `We will write to ${email}.`,
+    leadOther: 'Use another address',
+    leadEmail: 'Your email',
+    leadDone: 'Thank you. We will write to you soon.',
+    leadBadEmail: 'Please check the email address.',
+    leadFailed: 'That did not go through. Please try again.',
     referTitle: 'Know a business still waiting for bank transfers?',
     referBody: 'They can take payments the same way - nothing to install.',
     referShare: 'Share HexaBee',
@@ -490,6 +498,12 @@ const lt: PayDict = {
   },
   successPage: {
     title: 'Mokėjimas sėkmingas',
+    leadTo: (email: string) => `Rašysime adresu ${email}.`,
+    leadOther: 'Kitas adresas',
+    leadEmail: 'Jūsų el. paštas',
+    leadDone: 'Ačiū. Netrukus parašysime.',
+    leadBadEmail: 'Patikrinkite el. pašto adresą.',
+    leadFailed: 'Nepavyko. Bandykite dar kartą.',
     referTitle: 'Žinote verslą, kuris vis dar laukia pavedimų?',
     referBody: 'Jie gali priimti mokėjimus lygiai taip pat - nieko diegti nereikia.',
     referShare: 'Pasidalinti',
