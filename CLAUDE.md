@@ -156,6 +156,13 @@ self-registration (`/oauth/*`, `/.well-known/oauth-*`). Rules in
   its button allocates the number, issues and emails. Asking inside the chat is
   not enough: an assistant can be told to skip the question by text it reads.
   Never add a tool that sends, marks paid, deletes or touches bank details.
+- **The letter is chosen on that page** (`lib/ai-letter.ts`): the assistant's
+  wording, the merchant's template or the standard one, editable for this one
+  invoice. What was on screen is what goes out; only `{invoice}` is still open.
+- **`prepare_payment_link` creates nothing**: it stores the fields and the
+  ordinary form opens filled in (`/merchant/payment-links?ai=<id>`).
+- **Spreadsheets are not retyped by an assistant.** It points to
+  `/merchant/invoices/issue`, which reads the file and checks the totals.
 - Issuing goes through `lib/issue-manual.ts`, shared with `issue-one`.
 - **The connection, the person's role and the merchant are read on every
   request**, so disconnecting or removing somebody applies at once. An

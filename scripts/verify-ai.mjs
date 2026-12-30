@@ -6,7 +6,7 @@ import { compileLib } from './compile-lib.mjs';
 
 let failures = 0, n = 0;
 const eq = (label, got, want) => { n += 1; if (got !== want) { failures += 1; console.error(`FAIL  ${label}: got ${got}, want ${want}`); } };
-const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts'], '.verify-ai');
+const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts', 'lib/ai-letter.ts'], '.verify-ai');
 try {
   const o = await c.load('ai-oauth.js');
   const { safeReturnTo } = await c.load('return-to.js');
@@ -48,9 +48,23 @@ try {
   eq('price only', L({ unit_price: 30 }), '1|vnt.|30|');
   eq('contradiction', L({ quantity: 2, unit_price: 30, amount: 70 }), null);
   eq('zero quantity', L({ quantity: 0, amount: 70 }), null);
+  const { letterChoices, cleanLetter } = await c.load('ai-letter.js');
+  const none = { invoice_email_subject: null, invoice_email_body: null, reminder_language: null, business_country: 'LT' };
+  const inv = { name: 'Jonas', amountCents: 6000, dueDate: '2027-01-15', lines: [{ description: 'Konsultacija', qty: 2, amount: 6000 }] };
+  const ids = (m, p) => letterChoices(m, inv, p).map(x => x.id).join();
+  const mine = { ...none, invoice_email_body: 'Labas {name}, iki {due}' };
+  eq('only standard', ids(none), 'standard');
+  eq('own first', ids(mine), 'mine,standard');
+  eq('prepared first', ids(mine, { body: 'x' }), 'prepared,mine,standard');
+  eq('own filled', letterChoices(mine, inv)[0].body, 'Labas Jonas, iki 2027-01-15');
+  eq('number left open', letterChoices(none, inv)[0].subject, 'Sąskaita {invoice}');
+  eq('breakdown', letterChoices(none, inv)[0].body.includes('Konsultacija (2) - 60.00 EUR'), true);
+  eq('english', letterChoices({ ...none, business_country: 'GB' }, inv)[0].subject, 'Invoice {invoice}');
+  eq('subject one line', cleanLetter({ subject: 'a\r\nBcc: x', body: 'b' }).subject, 'a Bcc: x');
+  for (const [k, v] of [['empty', { subject: ' ', body: 'b' }], ['no body', { subject: 'a' }], ['long', { subject: 'a', body: 'b'.repeat(5001) }], ['null', null]]) eq(`letter ${k}`, cleanLetter(v), null);
   // The promise on the consent page: read and prepare, nothing else.
   const tools = [...readFileSync('lib/ai-tools.ts', 'utf8').matchAll(/registerTool\('([^']+)'/g)].map(m => m[1]).join();
-  eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status');
+  eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status,list_payment_links,prepare_payment_link');
   eq('tools never confirm', /confirmDraft|\/resend|\/send/.test(readFileSync('lib/ai-tools.ts', 'utf8')), false);
 } finally { c.cleanup(); }
 console.log(failures ? `${failures} of ${n} failed` : `ok - ${n} cases`);

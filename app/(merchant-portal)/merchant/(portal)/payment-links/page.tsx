@@ -45,15 +45,15 @@ function grossUpMinor(netMinor: number, currency: string): number {
 /**
  * What a Montonio payer is charged on top, in minor units.
  *
- * HexaBee's EUR 0.39 platform fee is always theirs; the fee mode decides only
- * whether they also cover the EUR 0.10 bank cost. Nothing is baked into a
+ * All of it or none of it, as /api/payment/montonio charges: with 'merchant'
+ * the payer pays the amount alone. Nothing is baked into a
  * Montonio link's amount - /api/payment/montonio adds this at checkout, for
  * fixed and open amounts alike, because the fee is the same number whatever the
  * payer eventually enters. Grossing up here as well charged the payer a card
  * percentage *and* the flat fee.
  */
 function montonioFeeMinor(feeMode: 'merchant' | 'payer'): number {
-  return feeMode === 'payer' ? 49 : 39;
+  return feeMode === 'payer' ? 49 : 0;
 }
 
 const STATUS_CLS: Record<string, string> = {
@@ -112,6 +112,7 @@ export default function PaymentLinksPage() {
   const [fMaxPerOrder, setFMaxPerOrder] = useState('10');
   const [fEventAt, setFEventAt] = useState('');
   const [fVenue, setFVenue] = useState('');
+  const [fromAssistant, setFromAssistant] = useState(false);
   const [fImage, setFImage] = useState<{ content_type: string; data_b64: string; preview: string } | null>(null);
 
   useEffect(() => {
@@ -132,8 +133,34 @@ export default function PaymentLinksPage() {
         setMerchantName(data.business_name || '');
         setIsMontonio(data.payment_rail === 'montonio');
         loadLinks();
+        prefillFromAssistant();
       });
   }, [router]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // An AI assistant filled this form in (lib/ai-tools.ts). Only the form: the
+  // link exists once the merchant presses Create here.
+  async function prefillFromAssistant() {
+    const id = new URLSearchParams(window.location.search).get('ai');
+    if (!id) return;
+    try {
+      const r = await fetch(`/api/merchant/ai/drafts/${encodeURIComponent(id)}`);
+      const d = r.ok ? (await r.json()).link : null;
+      if (!d) { showToast(t.links.aiExpired); return; }
+      setFOpenAmount(!d.amount);
+      setFAmount(d.amount ?? '');
+      setFCurrency('EUR');
+      setFReference(d.title);
+      setFFeeMode(d.customerPaysFee ? 'payer' : 'merchant');
+      setFTickets(d.tickets);
+      setFAskBuyer(d.askBuyer);
+      if (d.maxPerOrder) setFMaxPerOrder(String(d.maxPerOrder));
+      setFMaxUses(d.limit ? String(d.limit) : '');
+      setFEventAt(d.eventAt ?? '');
+      setFVenue(d.venue ?? '');
+      setFromAssistant(true);
+      setShowForm(true);
+    } catch { showToast(t.links.aiExpired); }
+  }
 
   function loadLinks() {
     setLoading(true);
@@ -184,6 +211,7 @@ export default function PaymentLinksPage() {
     setFImage(null);
     setFormError(null);
     setCreatedLink(null);
+    setFromAssistant(false);
   }
 
   async function handleSubmit(e: React.FormEvent) {
@@ -353,7 +381,7 @@ export default function PaymentLinksPage() {
       {showForm && !createdLink && (
         <div className="hb-card">
           <h2 className="hb-card-title">{t.links.formTitle}</h2>
-          <p className="hb-card-sub">{t.links.formSub}</p>
+          <p className="hb-card-sub">{fromAssistant ? t.links.aiFilled : t.links.formSub}</p>
 
           <form onSubmit={handleSubmit}>
             <label className="hb-check">
@@ -418,17 +446,14 @@ export default function PaymentLinksPage() {
                     </button>
                   ))}
                 </div>
-                {/* On Montonio the payer is charged something either way - the
-                    EUR 0.39 platform fee is theirs whoever covers the bank cost
-                    - so the preview shows for both modes, not just 'payer'. */}
-                {(fFeeMode === 'payer' || isMontonio) && fOpenAmount && (
+                {fFeeMode === 'payer' && fOpenAmount && (
                   <p className="hb-note">
                     {isMontonio
                       ? t.links.feeNoteOpenFlat(formatAmount(montonioFeeMinor(fFeeMode), 'EUR'))
                       : t.links.feeNoteOpen}
                   </p>
                 )}
-                {(fFeeMode === 'payer' || isMontonio) && !fOpenAmount && (() => {
+                {fFeeMode === 'payer' && !fOpenAmount && (() => {
                   const netMinor = Math.round(parseFloat(fAmount.trim().replace(',', '.')) * 100);
                   if (!Number.isFinite(netMinor) || netMinor <= 0) return null;
                   // Flat on the Baltic rail, a percentage on Stripe. Quoting the

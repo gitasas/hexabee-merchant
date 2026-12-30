@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getSession } from '@/lib/merchant-auth';
 import { query, queryOne } from '@/lib/db';
-import { DEFAULT_TEMPLATE, renderTemplate, monthVars } from '@/lib/invoice-email-template';
+import { DEFAULT_TEMPLATE, breakdownText, renderTemplate, monthVars } from '@/lib/invoice-email-template';
 import { isPayable, isSettledToNothing } from '@/lib/invoice-amount';
 
 /**
@@ -37,30 +37,6 @@ type Row = {
   line_items: unknown;
   sent_at: string | null;
 };
-
-/**
- * What the invoice charges for, one line each. Mirrors `breakdown_text` in the
- * Python sender exactly - a preview that formats this differently from the send
- * is worse than no preview, because the merchant proofreads the wrong thing.
- */
-function breakdownText(items: unknown, currency: string | null): string {
-  if (!Array.isArray(items) || items.length === 0) return '';
-  const cur = (currency ?? 'EUR').toUpperCase();
-  return items
-    .map(item => {
-      if (!item || typeof item !== 'object') return null;
-      const row = item as Record<string, unknown>;
-      const description = String(row.description ?? '').trim();
-      if (!description) return null;
-      let qty = String(row.qty ?? '').trim();
-      if (qty === '1' || qty === '1,00' || qty === '1.00') qty = '';
-      const amount = String(row.amount ?? '').trim();
-      const left = qty ? `${description} (${qty})` : description;
-      return amount ? `${left} - ${amount} ${cur}` : left;
-    })
-    .filter(Boolean)
-    .join('\n');
-}
 
 const SELECT = (hasSendColumns: boolean, hasNotice = true) => `
   SELECT id, payer_name, payer_email, payer_email_cc, invoice_number, amount, currency, due_date,

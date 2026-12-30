@@ -1,36 +1,45 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useParams } from 'next/navigation';
+import { useParams, useRouter } from 'next/navigation';
 import { useLang, type Dict } from '../../../../i18n';
 
 type Draft = {
   status: 'pending' | 'working' | 'issued' | 'sent' | 'cancelled' | 'expired';
   client: string; amount_cents: number; number: string | null;
   name: string; email: string; email_cc: string; due_date: string;
+  letters: { id: 'prepared' | 'mine' | 'standard'; subject: string; body: string }[];
 };
 type Msg = (t: Dict) => string;
 
 const ERRORS: Record<string, Msg> = {
   not_ready: t => t.ai.notReady, numbering: t => t.ai.numbering, rate_limited: t => t.ai.rateLimited,
   busy: t => t.ai.busy, expired: t => t.ai.expired, not_found: t => t.ai.notFound,
+  bad_letter: t => t.ai.badLetter,
 };
 
 /** An invoice an assistant prepared. The button here is what creates and sends it. */
 export default function AiDraftPage() {
   const { id } = useParams<{ id: string }>();
   const { t } = useLang();
+  const router = useRouter();
   const [d, setD] = useState<Draft | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const [busy, setBusy] = useState(false);
+  const [letter, setLetter] = useState<{ id: string; subject: string; body: string } | null>(null);
 
   const load = useCallback(async () => {
     try {
       const r = await fetch(`/api/merchant/ai/drafts/${id}`);
-      if (r.ok) setD(await r.json());
-      else setError(() => (x: Dict) => (r.status === 404 ? x.ai.notFound : x.ai.loadFailed));
+      if (r.ok) {
+        const data = await r.json();
+        // A prepared payment link is finished in the ordinary form.
+        if (data.link) { router.replace(`/merchant/payment-links?ai=${id}`); return; }
+        setD(data);
+        setLetter(cur => cur ?? data.letters[0] ?? null);
+      } else setError(() => (x: Dict) => (r.status === 404 ? x.ai.notFound : x.ai.loadFailed));
     } catch { setError(() => (x: Dict) => x.ai.loadFailed); }
-  }, [id]);
+  }, [id, router]);
   useEffect(() => { load(); }, [load]);
 
   async function act(action: 'send' | 'cancel') {
@@ -38,7 +47,7 @@ export default function AiDraftPage() {
     setError(null);
     try {
       const r = await fetch(`/api/merchant/ai/drafts/${id}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, letter }),
       });
       const data = await r.json().catch(() => ({}));
       // "Created but not sent" is said by the page itself, from the status.
@@ -70,9 +79,31 @@ export default function AiDraftPage() {
           <Row k={t.ai.email} v={[d.email, d.email_cc].filter(Boolean).join(', ')} />
           <Row k={t.ai.due} v={d.due_date} />
           <Row k={t.ai.total} v={`${(d.amount_cents / 100).toFixed(2)} EUR`} big />
+          {open && letter && (
+            <div style={{ marginTop: 14, borderTop: '1px solid var(--hb-line, #eee)', paddingTop: 14 }}>
+              <strong>{t.ai.letterTitle}</strong>
+              {d.letters.length > 1 && (
+                <div className="hb-segment" style={{ marginTop: 10 }}>
+                  {d.letters.map(l => (
+                    <button key={l.id} type="button" className={`hb-btn sm${letter.id === l.id ? ' selected' : ''}`} onClick={() => setLetter(l)}>
+                      {t.ai.letterKind[l.id]}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <label className="hb-field" style={{ marginTop: 12 }}>{t.ai.letterSubject}
+                <input className="hb-input" maxLength={200} value={letter.subject} onChange={e => setLetter({ ...letter, subject: e.target.value })} />
+              </label>
+              <label className="hb-field">{t.ai.letterBody}
+                <textarea className="hb-input" rows={12} maxLength={5000} style={{ height: 'auto', resize: 'vertical', lineHeight: 1.5 }}
+                  value={letter.body} onChange={e => setLetter({ ...letter, body: e.target.value })} />
+              </label>
+              <p className="hb-note">{t.ai.letterNote} <a href="/merchant/settings/sending">{t.ai.letterSettings}</a></p>
+            </div>
+          )}
           {open && (
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
-              <button className="hb-btn primary" disabled={busy} onClick={() => act('send')}>
+              <button className="hb-btn primary" disabled={busy || !letter?.subject.trim() || !letter.body.trim()} onClick={() => act('send')}>
                 {busy ? t.ai.sending : d.status === 'issued' ? t.ai.retry : t.ai.send}
               </button>
               <a className="hb-btn" href={`/api/merchant/ai/drafts/${id}/pdf`} target="_blank" rel="noreferrer">{t.ai.openPdf}</a>

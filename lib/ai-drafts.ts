@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { query, queryOne } from './db';
 import type { ManualInvoiceInput } from './invoice-manual';
+import type { Letter } from './ai-letter';
 import { createManual, prepareManual, type PreparedManual } from './issue-manual';
 
 /**
@@ -12,8 +13,15 @@ import { createManual, prepareManual, type PreparedManual } from './issue-manual
  * the question, and text inside an email or a web page can do the telling.
  */
 
+/** A payment link the assistant filled in. The person creates it in the ordinary form. */
+export type LinkDraft = {
+  kind: 'link'; title: string; amount: string | null; customerPaysFee: boolean; tickets: boolean; askBuyer: boolean;
+  maxPerOrder: number | null; limit: number | null; eventAt: string | null; venue: string | null;
+};
+export type InvoiceDraftInput = ManualInvoiceInput & { kind?: undefined; letter?: Partial<Letter> };
+
 export type Draft = {
-  id: string; merchant_id: string; client_name: string; input: ManualInvoiceInput;
+  id: string; merchant_id: string; client_name: string; input: InvoiceDraftInput;
   amount_cents: number; status: 'pending' | 'working' | 'issued' | 'sent' | 'cancelled';
   invoice_id: string | null; invoice_number: string | null; expired: boolean; created_at: string;
 };
@@ -30,7 +38,7 @@ export function backend(): { base: string; token: string } | null {
 }
 
 export async function saveDraft(d: {
-  merchantId: string; userId: string; clientName: string; input: ManualInvoiceInput; amountCents: number;
+  merchantId: string; userId: string; clientName: string; input: InvoiceDraftInput | LinkDraft; amountCents: number;
 }): Promise<string | null> {
   const id = randomUUID();
   const rows = await query<{ id: string }>(
@@ -45,15 +53,28 @@ export async function saveDraft(d: {
 
 export const isUuid = (v: string) => /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v);
 
+// A prepared link is never an invoice: everything below that reads, confirms or
+// cancels an invoice skips it.
+const INVOICE = "input->>'kind' IS NULL";
+
 export async function readDraft(merchantId: string, id: string): Promise<Draft | null> {
   if (!isUuid(id)) return null;
-  return queryOne<Draft>(`SELECT ${COLS} FROM ai_drafts WHERE id = $1 AND merchant_id = $2`, [id, merchantId]);
+  return queryOne<Draft>(`SELECT ${COLS} FROM ai_drafts WHERE id = $1 AND merchant_id = $2 AND ${INVOICE}`, [id, merchantId]);
+}
+
+export async function readLinkDraft(merchantId: string, id: string): Promise<LinkDraft | null> {
+  if (!isUuid(id)) return null;
+  const row = await queryOne<{ input: LinkDraft }>(
+    "SELECT input FROM ai_drafts WHERE id = $1 AND merchant_id = $2 AND input->>'kind' = 'link' AND expires_at > now()",
+    [id, merchantId]
+  );
+  return row?.input ?? null;
 }
 
 export async function openDrafts(merchantId: string): Promise<Draft[]> {
   return query<Draft>(
     `SELECT ${COLS} FROM ai_drafts
-      WHERE merchant_id = $1 AND (status IN ('issued', 'working') OR (status = 'pending' AND expires_at > now()))
+      WHERE merchant_id = $1 AND ${INVOICE} AND (status IN ('issued', 'working') OR (status = 'pending' AND expires_at > now()))
       ORDER BY created_at DESC LIMIT 50`,
     [merchantId]
   );
@@ -85,14 +106,14 @@ export type ConfirmResult =
  * the invoice is looked up by its key before a new number is taken, and a
  * letter that already went out is not sent again.
  */
-export async function confirmDraft(merchantId: string, id: string): Promise<ConfirmResult> {
+export async function confirmDraft(merchantId: string, id: string, letter: Letter): Promise<ConfirmResult> {
   const be = backend();
   if (!be) return { ok: false, error: 'upstream' };
   if (!isUuid(id)) return { ok: false, error: 'not_found' };
 
   const draft = await queryOne<Draft>(
     `UPDATE ai_drafts SET status = 'working', working_since = now()
-      WHERE id = $1 AND merchant_id = $2
+      WHERE id = $1 AND merchant_id = $2 AND ${INVOICE}
         AND ((status = 'pending' AND expires_at > now()) OR status = 'issued'
              OR (status = 'working' AND working_since < now() - interval '3 minutes'))
   RETURNING ${COLS}`,
@@ -117,6 +138,8 @@ export async function confirmDraft(merchantId: string, id: string): Promise<Conf
 
   let row: Row | null = null;
   try {
+    // Kept, so a retry after a failed letter shows and sends the same words.
+    await query("UPDATE ai_drafts SET input = input || jsonb_build_object('letter', $2::jsonb) WHERE id = $1", [id, JSON.stringify(letter)]);
     row = await find();
     if (!row) {
       const prepared = await prepareManual(merchantId, draft.input, be.base, be.token);
@@ -137,7 +160,7 @@ export async function confirmDraft(merchantId: string, id: string): Promise<Conf
       const res = await fetch(`${be.base}/api/plugin/merchant-invoices/${row.id}/resend`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'X-Internal-Token': be.token },
-        body: JSON.stringify({ merchant_id: merchantId }),
+        body: JSON.stringify({ merchant_id: merchantId, letter }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || data.ok !== true) {

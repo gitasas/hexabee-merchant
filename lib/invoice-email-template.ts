@@ -155,3 +155,27 @@ export function renderTemplate(text: string, vars: TemplateVars): string {
     return value === null || value === undefined ? '' : String(value);
   });
 }
+
+/**
+ * What the invoice charges for, one line each. Mirrors `breakdown_text` in the
+ * Python sender exactly - a preview that formats this differently from the send
+ * is worse than no preview, because the merchant proofreads the wrong thing.
+ */
+export function breakdownText(items: unknown, currency: string | null): string {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  const cur = (currency ?? 'EUR').toUpperCase();
+  return items
+    .map(item => {
+      if (!item || typeof item !== 'object') return null;
+      const row = item as Record<string, unknown>;
+      const description = String(row.description ?? '').trim();
+      if (!description) return null;
+      let qty = String(row.qty ?? '').trim();
+      if (qty === '1' || qty === '1,00' || qty === '1.00') qty = '';
+      const amount = String(row.amount ?? '').trim();
+      const left = qty ? `${description} (${qty})` : description;
+      return amount ? `${left} - ${amount} ${cur}` : left;
+    })
+    .filter(Boolean)
+    .join('\n');
+}
