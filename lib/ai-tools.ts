@@ -50,7 +50,7 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
   const server = new McpServer(
     {
       name: 'hexabee', title: 'HexaBee', version: '1.0.1', websiteUrl: 'https://hexabee.buzz',
-      icons: [{ src: `${origin}/hexabee-icon.png`, mimeType: 'image/png', sizes: ['128x128'] }],
+      icons: [{ src: `${origin}/hexabee-icon.png`, mimeType: 'image/png', sizes: ['512x512'] }],
     },
     {
       instructions:
