@@ -6,7 +6,7 @@ import { compileLib } from './compile-lib.mjs';
 
 let failures = 0, n = 0;
 const eq = (label, got, want) => { n += 1; if (got !== want) { failures += 1; console.error(`FAIL  ${label}: got ${got}, want ${want}`); } };
-const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts', 'lib/ai-letter.ts'], '.verify-ai');
+const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts', 'lib/ai-letter.ts', 'lib/invoice-manual.ts', 'lib/invoice-issue.ts'], '.verify-ai');
 try {
   const o = await c.load('ai-oauth.js');
   const { safeReturnTo } = await c.load('return-to.js');
@@ -62,6 +62,15 @@ try {
   eq('english', letterChoices({ ...none, business_country: 'GB' }, inv)[0].subject, 'Invoice {invoice}');
   eq('subject one line', cleanLetter({ subject: 'a\r\nBcc: x', body: 'b' }).subject, 'a Bcc: x');
   for (const [k, v] of [['empty', { subject: ' ', body: 'b' }], ['no body', { subject: 'a' }], ['long', { subject: 'a', body: 'b'.repeat(5001) }], ['null', null]]) eq(`letter ${k}`, cleanLetter(v), null);
+  const { cleanPurpose, buildManualInvoice } = await c.load('invoice-manual.js');
+  const { toInvoiceDoc } = await c.load('invoice-issue.js');
+  eq('purpose capital', cleanPurpose('  už\n konsultaciją '), 'Už konsultaciją');
+  eq('purpose long', cleanPurpose('a'.repeat(200)).length, 140);
+  const doc = extra => toInvoiceDoc(buildManualInvoice({ payerName: 'J', lines: [{ description: 'x', amount: '5' }], ...extra }).invoice, {}, {}).paymentPurpose;
+  eq('purpose stated', doc({ paymentPurpose: 'Už konsultaciją' }), 'Už konsultaciją');
+  eq('purpose beats name', doc({ paymentPurpose: 'Už A', subjectName: 'Rytis Černiauskas' }), 'Už A');
+  eq('purpose from name', doc({ subjectName: 'Rytis Černiauskas' }), 'Už Rytį Černiauską');
+  eq('purpose none', doc({ paymentPurpose: '' }), null);
   // The promise on the consent page: read and prepare, nothing else.
   const tools = [...readFileSync('lib/ai-tools.ts', 'utf8').matchAll(/registerTool\('([^']+)'/g)].map(m => m[1]).join();
   eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status,list_payment_links,prepare_payment_link');

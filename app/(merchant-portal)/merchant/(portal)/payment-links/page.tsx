@@ -464,7 +464,7 @@ export default function PaymentLinksPage() {
                   const feeCurrency = isMontonio ? 'EUR' : fCurrency;
                   return (
                     <p className="hb-note">
-                      {t.links.feeNote(formatAmount(grossMinor, feeCurrency), formatAmount(netMinor, feeCurrency))}
+                      {(isMontonio ? t.links.feeNoteFlat : t.links.feeNote)(formatAmount(grossMinor, feeCurrency), formatAmount(netMinor, feeCurrency))}
                     </p>
                   );
                 })()}

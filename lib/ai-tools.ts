@@ -8,7 +8,7 @@ import { computePayable } from './invoice-pdf';
 import { toInvoiceDoc } from './invoice-issue';
 import type { ManualInvoiceInput } from './invoice-manual';
 import { fillRememberedContacts } from './payer-contacts';
-import { buildManualInvoice, moneyToCents } from './invoice-manual';
+import { buildManualInvoice, cleanPurpose, moneyToCents, PURPOSE_MAX } from './invoice-manual';
 import { completeLines } from './ai-lines';
 import { backend, prepareDraft, readDraft, saveDraft, DRAFT_DAYS, type LinkDraft } from './ai-drafts';
 import { listPaymentLinks } from './payment-link-list';
@@ -51,7 +51,7 @@ const money = z.union([z.number(), z.string().max(20)]);
 export function aiServer(caller: AiCaller, origin: string): McpServer {
   const server = new McpServer(
     {
-      name: 'hexabee', title: 'HexaBee', version: '1.1.0', websiteUrl: 'https://hexabee.buzz',
+      name: 'hexabee', title: 'HexaBee', version: '1.2.0', websiteUrl: 'https://hexabee.buzz',
       icons: [{ src: `${origin}/hexabee-icon.png`, mimeType: 'image/png', sizes: ['512x512'] }],
     },
     {
@@ -177,6 +177,7 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
         unit: z.string().max(20).optional().describe('In Lithuanian: "vnt." (default), "val.", "mėn.", "kg"'),
         unit_price: money.optional().describe('Price of one unit in EUR'),
       })).min(1).max(50),
+      payment_purpose: z.string().max(PURPOSE_MAX).optional().describe('What the customer\'s bank payment will say, in Lithuanian "Už" plus the accusative: "Už konsultaciją", or for people paid for "Už Rytį Černiauską, Sofiją Buivytę". Ask the user; pass an empty string if they want only the invoice number.'),
       email_subject: z.string().max(SUBJECT_MAX).optional().describe('Only if the user asked for a particular subject'),
       email_text: z.string().max(BODY_MAX).optional().describe('The letter, only if the user asked for particular wording; otherwise their saved template is used. Plain text in the customer\'s language. Write {invoice} where the invoice number goes. Do not add a payment link or bank details: the payment button is added below the text.'),
     },
@@ -193,6 +194,14 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
     if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== a.due_date) return refuse('due_date is not a real date.');
     if (day.getTime() < Date.now() - 36 * 3600_000) return refuse('due_date is in the past. Ask the user for the right one.');
     if (input.payerEmail && !EMAIL_RE.test(input.payerEmail)) return refuse('customer_email is not a valid address.');
+
+    // Asked only where the bank payment really carries it; elsewhere it carries
+    // the invoice number whatever is written here.
+    const usesPurpose = (await query<{ on: boolean | null }>('SELECT use_invoice_payment_purpose AS on FROM merchants WHERE id = $1', [caller.merchantId]))[0]?.on === true;
+    if (usesPurpose && a.payment_purpose === undefined) {
+      return refuse('Ask the user what payment purpose the customer\'s bank should show: a text such as "Už konsultaciją" or "Už Rytį Černiauską" (who or what is paid for), or only the invoice number. Then call again with payment_purpose, or with an empty string for the number only. For several invoices of the same kind ask once.');
+    }
+    if (usesPurpose) input.paymentPurpose = cleanPurpose(a.payment_purpose);
 
     const built = buildManualInvoice(input);
     if (!built.ok) return refuse(INPUT_ERRORS[built.error] ?? 'The invoice details are incomplete.');
@@ -220,6 +229,7 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
     return reply({
       draft_id: id, status: 'waiting_for_user', customer: a.customer_name,
       total_to_pay: (payable / 100).toFixed(2), currency: 'EUR', due_date: a.due_date,
+      ...(usesPurpose ? { bank_payment_purpose: input.paymentPurpose || 'invoice number' } : a.payment_purpose ? { note: 'The payment purpose was not used: this business\'s bank payments carry the invoice number.' } : {}),
       send_to: maskEmail(input.payerEmail!) ?? 'given address', email_from_memory: remembered,
       review_link: `${origin}/merchant/ai/${id}`,
       next_step: `NOT sent. Give the user review_link: there they check the PDF and the letter, can change its text, and press the button. The link works for ${DRAFT_DAYS} days.`,

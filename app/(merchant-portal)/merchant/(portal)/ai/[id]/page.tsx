@@ -8,6 +8,7 @@ type Draft = {
   status: 'pending' | 'working' | 'issued' | 'sent' | 'cancelled' | 'expired';
   client: string; amount_cents: number; number: string | null;
   name: string; email: string; email_cc: string; due_date: string;
+  purpose: string | null;
   letters: { id: 'prepared' | 'mine' | 'standard'; subject: string; body: string }[];
 };
 type Msg = (t: Dict) => string;
@@ -26,6 +27,7 @@ export default function AiDraftPage() {
   const [d, setD] = useState<Draft | null>(null);
   const [error, setError] = useState<Msg | null>(null);
   const [busy, setBusy] = useState(false);
+  const [purpose, setPurpose] = useState<string | null>(null);
   const [letter, setLetter] = useState<{ id: string; subject: string; body: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -36,6 +38,7 @@ export default function AiDraftPage() {
         // A prepared payment link is finished in the ordinary form.
         if (data.link) { router.replace(`/merchant/payment-links?ai=${id}`); return; }
         setD(data);
+        setPurpose(cur => cur ?? data.purpose);
         setLetter(cur => cur ?? data.letters[0] ?? null);
       } else setError(() => (x: Dict) => (r.status === 404 ? x.ai.notFound : x.ai.loadFailed));
     } catch { setError(() => (x: Dict) => x.ai.loadFailed); }
@@ -47,7 +50,7 @@ export default function AiDraftPage() {
     setError(null);
     try {
       const r = await fetch(`/api/merchant/ai/drafts/${id}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, letter }),
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, letter, ...(purpose !== null ? { purpose } : {}) }),
       });
       const data = await r.json().catch(() => ({}));
       // "Created but not sent" is said by the page itself, from the status.
@@ -79,6 +82,12 @@ export default function AiDraftPage() {
           <Row k={t.ai.email} v={[d.email, d.email_cc].filter(Boolean).join(', ')} />
           <Row k={t.ai.due} v={d.due_date} />
           <Row k={t.ai.total} v={`${(d.amount_cents / 100).toFixed(2)} EUR`} big />
+          {d.status === 'pending' && purpose !== null && (
+            <label className="hb-field" style={{ marginTop: 8 }}>{t.ai.purpose}
+              <input className="hb-input" maxLength={140} value={purpose} placeholder={t.ai.purposeEmpty} onChange={e => setPurpose(e.target.value)} />
+              <span className="hb-note">{t.ai.purposeNote}</span>
+            </label>
+          )}
           {open && letter && (
             <div style={{ marginTop: 14, borderTop: '1px solid var(--hb-line, #eee)', paddingTop: 14 }}>
               <strong>{t.ai.letterTitle}</strong>
@@ -106,7 +115,7 @@ export default function AiDraftPage() {
               <button className="hb-btn primary" disabled={busy || !letter?.subject.trim() || !letter.body.trim()} onClick={() => act('send')}>
                 {busy ? t.ai.sending : d.status === 'issued' ? t.ai.retry : t.ai.send}
               </button>
-              <a className="hb-btn" href={`/api/merchant/ai/drafts/${id}/pdf`} target="_blank" rel="noreferrer">{t.ai.openPdf}</a>
+              <a className="hb-btn" href={`/api/merchant/ai/drafts/${id}/pdf${purpose !== null ? `?purpose=${encodeURIComponent(purpose)}` : ''}`} target="_blank" rel="noreferrer">{t.ai.openPdf}</a>
               {d.status === 'pending' && <button className="hb-btn" disabled={busy} onClick={() => act('cancel')}>{t.ai.cancel}</button>}
             </div>
           )}

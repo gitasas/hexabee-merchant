@@ -368,6 +368,8 @@ const en = {
     numbering: 'The next invoice number is already taken. Check the numbering in Settings, Business.',
     rateLimited: 'Today\'s email limit has been reached. Send it again tomorrow.',
     toInvoices: 'All invoices',
+    purpose: 'Payment purpose', purposeEmpty: 'Invoice number',
+    purposeNote: 'What the customer\'s bank payment will say, and printed on the invoice. Leave empty for the invoice number.',
     letterTitle: 'Email to the customer',
     letterKind: { prepared: 'Prepared text', mine: 'My template', standard: 'Standard' },
     letterSubject: 'Subject', letterBody: 'Text',
@@ -432,6 +434,7 @@ const en = {
     feeNoteOpenFlat: (fee: string) => `${fee} is added on top of whatever the payer enters, and shown to them before they pay.`,
     feePaidByPayer: 'Payer',
     feePaidByMerchant: 'You',
+    feeNoteFlat: (gross: string, net: string) => `Payer pays ${gross}: ${net} plus the fee.`,
     feeNote: (gross: string, net: string) =>
       `Payer pays ${gross} · you receive ${net}. Assumes card/wallet; cheaper methods net you slightly more.`,
     reference: 'Reference',
@@ -1741,6 +1744,8 @@ const lt: Dict = {
     numbering: 'Kitas sąskaitos numeris jau užimtas. Patikrinkite numeraciją: Nustatymai, Įmonė.',
     rateLimited: 'Pasiektas šios dienos laiškų limitas. Išsiųskite rytoj.',
     toInvoices: 'Visos sąskaitos',
+    purpose: 'Mokėjimo paskirtis', purposeEmpty: 'Sąskaitos numeris',
+    purposeNote: 'Matysis kliento banko mokėjime ir sąskaitoje. Pavyzdžiui: Už konsultaciją, Už Rytį Černiauską. Palikus tuščią, bus sąskaitos numeris.',
     letterTitle: 'Laiškas klientui',
     letterKind: { prepared: 'Paruoštas tekstas', mine: 'Mano šablonas', standard: 'Standartinis' },
     letterSubject: 'Tema', letterBody: 'Tekstas',
@@ -1805,6 +1810,7 @@ const lt: Dict = {
     feeNoteOpenFlat: (fee: string) => `${fee} pridedama prie tos sumos, kurią įves mokėtojas, ir jam parodoma prieš apmokant.`,
     feePaidByPayer: 'Mokėtojas',
     feePaidByMerchant: 'Jūs',
+    feeNoteFlat: (gross: string, net: string) => `Mokėtojas moka ${gross}: ${net} ir mokestį.`,
     feeNote: (gross: string, net: string) =>
       `Mokėtojas moka ${gross} · jūs gaunate ${net}. Skaičiuota kortelei/piniginei; su pigesniais būdais gaunate kiek daugiau.`,
     reference: 'Paskirtis',

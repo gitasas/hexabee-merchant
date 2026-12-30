@@ -39,6 +39,8 @@ export type ManualInvoiceInput = {
   payerPhone?: string;
   /** What the payment is for, when the merchant wants it on the statement. */
   subjectName?: string;
+  /** The finished purpose ("Už konsultaciją"), instead of one built from a name. */
+  paymentPurpose?: string;
   reference?: string;
   dueDate?: string;
   lines: ManualLineInput[];
@@ -61,6 +63,17 @@ export function moneyToCents(raw: string): number | null {
   const s = String(raw ?? '').trim().replace(/\s/g, '').replace(',', '.');
   if (!s || !/^-?\d+(\.\d{1,2})?$/.test(s)) return null;
   return Math.round(parseFloat(s) * 100);
+}
+
+export const PURPOSE_MAX = 140;
+
+/**
+ * One line, starting with a capital "Už " when it starts with that word: the
+ * scanner recognises a stated purpose by exactly that (`lib/lt-name-case.ts`).
+ */
+export function cleanPurpose(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : '';
+  return s.replace(/^už /i, 'Už ').slice(0, PURPOSE_MAX).trim();
 }
 
 function qtyToNumber(raw: string | undefined): number | null {
@@ -140,6 +153,7 @@ export function buildManualInvoice(input: ManualInvoiceInput): ManualBuildResult
       payerPhone: (input.payerPhone ?? '').trim() || null,
       subjectName: subjectName || null,
       subjectNames: subjectName ? [subjectName] : [],
+      purposeText: cleanPurpose(input.paymentPurpose) || null,
       reference: (input.reference ?? '').trim() || null,
       dueDate: (input.dueDate ?? '').trim() || null,
       lines,

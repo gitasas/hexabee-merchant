@@ -225,6 +225,8 @@ export type ImportedInvoice = {
   subjectName: string | null;
   /** Everyone this invoice is about, in sheet order. Builds the purpose. */
   subjectNames: string[];
+  /** The whole purpose as a person approved it; beats one composed from the names. */
+  purposeText?: string | null;
   reference: string | null;
   dueDate: string | null;
   lines: InvoiceLine[];

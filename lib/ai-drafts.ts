@@ -106,7 +106,7 @@ export type ConfirmResult =
  * the invoice is looked up by its key before a new number is taken, and a
  * letter that already went out is not sent again.
  */
-export async function confirmDraft(merchantId: string, id: string, letter: Letter): Promise<ConfirmResult> {
+export async function confirmDraft(merchantId: string, id: string, letter: Letter, purpose?: string): Promise<ConfirmResult> {
   const be = backend();
   if (!be) return { ok: false, error: 'upstream' };
   if (!isUuid(id)) return { ok: false, error: 'not_found' };
@@ -137,9 +137,11 @@ export async function confirmDraft(merchantId: string, id: string, letter: Lette
   );
 
   let row: Row | null = null;
+  // As it stood on the screen: the document and the ledger row both carry it.
+  if (purpose !== undefined) draft.input.paymentPurpose = purpose;
   try {
     // Kept, so a retry after a failed letter shows and sends the same words.
-    await query("UPDATE ai_drafts SET input = input || jsonb_build_object('letter', $2::jsonb) WHERE id = $1", [id, JSON.stringify(letter)]);
+    await query("UPDATE ai_drafts SET input = input || $2::jsonb WHERE id = $1", [id, JSON.stringify({ letter, ...(purpose !== undefined ? { paymentPurpose: purpose } : {}) })]);
     row = await find();
     if (!row) {
       const prepared = await prepareManual(merchantId, draft.input, be.base, be.token);

@@ -159,6 +159,9 @@ self-registration (`/oauth/*`, `/.well-known/oauth-*`). Rules in
 - **The letter is chosen on that page** (`lib/ai-letter.ts`): the assistant's
   wording, the merchant's template or the standard one, editable for this one
   invoice. What was on screen is what goes out; only `{invoice}` is still open.
+- **`payment_purpose` must be asked** where the merchant's bank payments carry
+  it (`use_invoice_payment_purpose`); elsewhere they carry the invoice number
+  and the field is hidden, as in the invoice form.
 - **`prepare_payment_link` creates nothing**: it stores the fields and the
   ordinary form opens filled in (`/merchant/payment-links?ai=<id>`).
 - **Spreadsheets are not retyped by an assistant.** It points to

@@ -160,7 +160,7 @@ export function toInvoiceDoc(
     // nominative and their invoices are accusative. Every name on the invoice
     // goes in, which is what their own document does - BL2606014 reads
     // "Už Vladą Buivį, Sofiją Buivytę".
-    paymentPurpose: row.subjectNames.length ? paymentPurposeForAll(row.subjectNames) || null : null,
+    paymentPurpose: row.purposeText ? row.purposeText : row.subjectNames.length ? paymentPurposeForAll(row.subjectNames) || null : null,
     note: ctx.note,
     issuedBy: ctx.issuedBy ?? settings.invoice_issuer_name ?? null,
     amountInWords: ctx.amountInWords,
