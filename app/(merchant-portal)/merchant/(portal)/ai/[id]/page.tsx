@@ -95,10 +95,10 @@ export default function AiDraftPage() {
                 <input className="hb-input" maxLength={200} value={letter.subject} onChange={e => setLetter({ ...letter, subject: e.target.value })} />
               </label>
               <label className="hb-field">{t.ai.letterBody}
-                <textarea className="hb-input" rows={12} maxLength={5000} style={{ height: 'auto', resize: 'vertical', lineHeight: 1.5 }}
+                <textarea className="hb-input" rows={12} maxLength={5000} style={{ height: 'auto', resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }}
                   value={letter.body} onChange={e => setLetter({ ...letter, body: e.target.value })} />
               </label>
-              <p className="hb-note">{t.ai.letterNote} <a href="/merchant/settings/sending">{t.ai.letterSettings}</a></p>
+              <p className="hb-note">{t.ai.letterNote} <a href="/merchant/settings/sending" style={{ textDecoration: 'underline' }}>{t.ai.letterSettings}</a></p>
             </div>
           )}
           {open && (
