@@ -7,7 +7,7 @@ import { useLang } from '../../../../i18n';
 type Data = {
   address: string;
   connections: { id: string; client_name: string; email: string; last_used_at: string | null }[];
-  drafts: { id: string; name: string; amount_cents: number; status: string }[];
+  drafts: { id: string; name: string; amount_cents: number; status: string; list: string | null }[];
 };
 
 export default function AiSettingsPage() {
@@ -43,7 +43,15 @@ export default function AiSettingsPage() {
       {data && data.drafts.length > 0 && (
         <div className="hb-card">
           <p className="hb-subsection-label">{t.ai.waiting}</p>
-          {data.drafts.map(d => (
+          {[...new Set(data.drafts.flatMap(d => (d.list ? [d.list] : [])))].map(id => {
+            const rows = data.drafts.filter(d => d.list === id);
+            return (
+              <p key={id} style={{ margin: '8px 0' }}>
+                <Link href={`/merchant/ai/list/${id}`}>{t.ai.listOf(rows.length)} - {(rows.reduce((s, d) => s + d.amount_cents, 0) / 100).toFixed(2)} EUR</Link>
+              </p>
+            );
+          })}
+          {data.drafts.filter(d => !d.list).map(d => (
             <p key={d.id} style={{ margin: '8px 0' }}>
               <Link href={`/merchant/ai/${d.id}`}>{d.name} - {(d.amount_cents / 100).toFixed(2)} EUR</Link>
             </p>

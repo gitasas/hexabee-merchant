@@ -23,7 +23,7 @@ export async function GET(req: NextRequest) {
     ]);
     return NextResponse.json({
       address: `${aiOrigin(req)}/mcp`, connections: rows,
-      drafts: drafts.map(d => ({ id: d.id, name: d.input.payerName, amount_cents: d.amount_cents, status: d.status })),
+      drafts: drafts.map(d => ({ id: d.id, name: d.input.payerName, amount_cents: d.amount_cents, status: d.status, list: d.input.list ?? null })),
     });
   } catch (err) {
     console.error('[ai/connections]', String(err));

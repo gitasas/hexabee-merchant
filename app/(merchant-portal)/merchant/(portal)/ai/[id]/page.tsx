@@ -3,20 +3,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useLang, type Dict } from '../../../../i18n';
+import { DRAFT_ERRORS as ERRORS, type Msg } from '../draft-errors';
+import LetterEditor, { type Letters } from '../LetterEditor';
 
 type Draft = {
   status: 'pending' | 'working' | 'issued' | 'sent' | 'cancelled' | 'expired';
   client: string; amount_cents: number; number: string | null;
   name: string; email: string; email_cc: string; due_date: string;
   purpose: string | null;
-  letters: { id: 'prepared' | 'mine' | 'standard'; subject: string; body: string }[];
-};
-type Msg = (t: Dict) => string;
-
-const ERRORS: Record<string, Msg> = {
-  not_ready: t => t.ai.notReady, numbering: t => t.ai.numbering, rate_limited: t => t.ai.rateLimited,
-  busy: t => t.ai.busy, expired: t => t.ai.expired, not_found: t => t.ai.notFound,
-  bad_letter: t => t.ai.badLetter,
+  letters: Letters;
 };
 
 /** An invoice an assistant prepared. The button here is what creates and sends it. */
@@ -88,28 +83,7 @@ export default function AiDraftPage() {
               <span className="hb-note">{t.ai.purposeNote}</span>
             </label>
           )}
-          {open && letter && (
-            <div style={{ marginTop: 14, borderTop: '1px solid var(--hb-line, #eee)', paddingTop: 14 }}>
-              <strong>{t.ai.letterTitle}</strong>
-              {d.letters.length > 1 && (
-                <div className="hb-segment" style={{ marginTop: 10 }}>
-                  {d.letters.map(l => (
-                    <button key={l.id} type="button" className={`hb-btn sm${letter.id === l.id ? ' selected' : ''}`} onClick={() => setLetter(l)}>
-                      {t.ai.letterKind[l.id]}
-                    </button>
-                  ))}
-                </div>
-              )}
-              <label className="hb-field" style={{ marginTop: 12 }}>{t.ai.letterSubject}
-                <input className="hb-input" maxLength={200} value={letter.subject} onChange={e => setLetter({ ...letter, subject: e.target.value })} />
-              </label>
-              <label className="hb-field">{t.ai.letterBody}
-                <textarea className="hb-input" rows={12} maxLength={5000} style={{ height: 'auto', resize: 'vertical', lineHeight: 1.5, fontFamily: 'inherit' }}
-                  value={letter.body} onChange={e => setLetter({ ...letter, body: e.target.value })} />
-              </label>
-              <p className="hb-note">{t.ai.letterNote} <a href="/merchant/settings/sending" style={{ textDecoration: 'underline' }}>{t.ai.letterSettings}</a></p>
-            </div>
-          )}
+          {open && letter && <LetterEditor letters={d.letters} letter={letter} onChange={setLetter} note={t.ai.letterNote} />}
           {open && (
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 16 }}>
               <button className="hb-btn primary" disabled={busy || !letter?.subject.trim() || !letter.body.trim()} onClick={() => act('send')}>

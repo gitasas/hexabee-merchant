@@ -18,7 +18,7 @@ export type LinkDraft = {
   kind: 'link'; title: string; amount: string | null; customerPaysFee: boolean; tickets: boolean; askBuyer: boolean;
   maxPerOrder: number | null; limit: number | null; eventAt: string | null; venue: string | null;
 };
-export type InvoiceDraftInput = ManualInvoiceInput & { kind?: undefined; letter?: Partial<Letter> };
+export type InvoiceDraftInput = ManualInvoiceInput & { kind?: undefined; letter?: Partial<Letter>; list?: string };
 
 export type Draft = {
   id: string; merchant_id: string; client_name: string; input: InvoiceDraftInput;
@@ -27,7 +27,8 @@ export type Draft = {
 };
 
 export const DRAFT_DAYS = 7;
-const DRAFTS_PER_DAY = 100;
+export const LIST_MAX = 50;
+const DRAFTS_PER_DAY = 300;
 const COLS = `id, merchant_id, client_name, input, amount_cents, status, invoice_id, invoice_number,
               created_at, (expires_at < now() AND status = 'pending') AS expired`;
 
@@ -71,11 +72,39 @@ export async function readLinkDraft(merchantId: string, id: string): Promise<Lin
   return row?.input ?? null;
 }
 
+/** The invoices of one prepared list, in the order they were given. */
+export async function readList(merchantId: string, listId: string): Promise<Draft[]> {
+  if (!isUuid(listId)) return [];
+  return query<Draft>(
+    `SELECT ${COLS} FROM ai_drafts WHERE merchant_id = $1 AND input->>'list' = $2 AND ${INVOICE}
+      ORDER BY (input->>'position')::int LIMIT ${LIST_MAX}`,
+    [merchantId, listId.toLowerCase()]
+  );
+}
+
+/** Stores a whole list or, over the daily limit, none of it. */
+export async function saveList(d: {
+  merchantId: string; userId: string; clientName: string; items: { input: InvoiceDraftInput; amountCents: number }[];
+}): Promise<string | null> {
+  const list = randomUUID();
+  const rows = await query<{ id: string }>(
+    `INSERT INTO ai_drafts (id, merchant_id, user_id, client_name, input, amount_cents, expires_at)
+     SELECT (x->>'id')::uuid, $1, $2, $3, x->'input', (x->>'cents')::int, now() + make_interval(days => $5)
+       FROM jsonb_array_elements($4::jsonb) AS x
+      WHERE (SELECT count(*) FROM ai_drafts WHERE merchant_id = $1 AND created_at > now() - interval '1 day') + $6 <= $7
+  RETURNING id`,
+    [d.merchantId, d.userId, d.clientName,
+      JSON.stringify(d.items.map((i, position) => ({ id: randomUUID(), cents: i.amountCents, input: { ...i.input, list, position } }))),
+      DRAFT_DAYS, d.items.length, DRAFTS_PER_DAY]
+  );
+  return rows.length ? list : null;
+}
+
 export async function openDrafts(merchantId: string): Promise<Draft[]> {
   return query<Draft>(
     `SELECT ${COLS} FROM ai_drafts
       WHERE merchant_id = $1 AND ${INVOICE} AND (status IN ('issued', 'working') OR (status = 'pending' AND expires_at > now()))
-      ORDER BY created_at DESC LIMIT 50`,
+      ORDER BY created_at DESC LIMIT 200`,
     [merchantId]
   );
 }
@@ -89,10 +118,10 @@ export async function cancelDraft(merchantId: string, id: string): Promise<boole
   return rows.length > 0;
 }
 
-export async function prepareDraft(merchantId: string, input: ManualInvoiceInput): Promise<PreparedManual | { ok: false; status: number; body: Record<string, unknown> }> {
+export async function prepareDraft(merchantId: string, input: ManualInvoiceInput, known?: PreparedManual['settings']): Promise<PreparedManual | { ok: false; status: number; body: Record<string, unknown> }> {
   const be = backend();
   if (!be) return { ok: false, status: 500, body: { error: 'upstream' } };
-  return prepareManual(merchantId, input, be.base, be.token);
+  return prepareManual(merchantId, input, be.base, be.token, known);
 }
 
 export type ConfirmResult =

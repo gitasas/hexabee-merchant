@@ -29,7 +29,9 @@ export type IssuedManual = { ok: true; invoiceId: string; body: Record<string, u
 
 /** Check what was typed and read the letterhead. Creates nothing. */
 export async function prepareManual(
-  merchantId: string, input: ManualInvoiceInput, base: string, token: string
+  merchantId: string, input: ManualInvoiceInput, base: string, token: string,
+  /** The letterhead, when the caller has just read it (a list of invoices). */
+  known?: PreparedManual['settings']
 ): Promise<PreparedManual | Refused> {
   // ⚠️ Required, exactly as in the batch (2026-11-04). It is the date the
   // reminder loop counts from, and Centas refuses a document without it. One
@@ -56,7 +58,8 @@ export async function prepareManual(
 
   // The letterhead, and whatever still stops this merchant issuing at all.
   let settings: IssueSettings & { blockers?: string[] };
-  try {
+  if (known) settings = known;
+  else try {
     const res = await fetch(
       `${base}/api/plugin/merchant-invoice-settings?merchant_id=${encodeURIComponent(merchantId)}`,
       { headers: { 'X-Internal-Token': token }, cache: 'no-store' }

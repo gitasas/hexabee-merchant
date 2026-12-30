@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { query } from './db';
 import { CHECKOUT_URL } from './checkout-url';
 import { seesTotals } from './merchant-role';
-import { maskEmail, EMAIL_RE } from './mask-email';
+import { maskEmail } from './mask-email';
 import { computePayable } from './invoice-pdf';
 import { toInvoiceDoc } from './invoice-issue';
-import type { ManualInvoiceInput } from './invoice-manual';
 import { fillRememberedContacts } from './payer-contacts';
-import { buildManualInvoice, cleanPurpose, moneyToCents, PURPOSE_MAX } from './invoice-manual';
-import { completeLines } from './ai-lines';
-import { backend, prepareDraft, readDraft, saveDraft, DRAFT_DAYS, type LinkDraft } from './ai-drafts';
+import { moneyToCents, PURPOSE_MAX } from './invoice-manual';
+import { checkInvoice, INPUT_ERRORS, repeats } from './ai-invoice-input';
+import {
+  backend, prepareDraft, readDraft, readList, saveDraft, saveList, DRAFT_DAYS, LIST_MAX, type InvoiceDraftInput, type LinkDraft,
+} from './ai-drafts';
 import { listPaymentLinks } from './payment-link-list';
 import { BODY_MAX, SUBJECT_MAX } from './ai-letter';
 import type { AiCaller } from './ai-auth';
@@ -38,26 +39,48 @@ const reply = (data: Record<string, unknown>) => ({
 });
 const refuse = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true });
 
-const INPUT_ERRORS: Record<string, string> = {
-  no_due_date: 'due_date is required, as YYYY-MM-DD. Ask the user for it.',
-  no_payer_name: 'customer_name is required.',
-  no_lines: 'At least one line is required.',
-  line_no_description: 'Every line needs a description.',
-  line_bad_amount: 'Every line needs either amount, or quantity and unit_price, with at most two decimals.',
-};
-
 const money = z.union([z.number(), z.string().max(20)]);
+const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+
+const invoiceFields = {
+  customer_name: z.string().min(1).max(200).describe('Basic (nominative) form, e.g. "Jonas Jonaitis"'),
+  customer_email: z.string().max(320).optional(),
+  company_code: z.string().max(40).optional(),
+  vat_code: z.string().max(40).optional(),
+  address: z.string().max(300).optional(),
+  lines: z.array(z.object({
+    description: z.string().min(1).max(300),
+    amount: money.optional().describe('Line total in EUR'),
+    quantity: money.optional().describe('Give it with unit and unit_price whenever the user said how many; otherwise 1 is printed'),
+    unit: z.string().max(20).optional().describe('In Lithuanian: "vnt." (default), "val.", "mėn.", "kg"'),
+    unit_price: money.optional().describe('Price of one unit in EUR'),
+  })).min(1).max(50),
+  payment_purpose: z.string().max(PURPOSE_MAX).optional().describe('What the customer\'s bank payment will say, in Lithuanian "Už" plus the accusative: "Už konsultaciją", or for people paid for "Už Rytį Černiauską, Sofiją Buivytę". Ask the user; pass an empty string if they want only the invoice number.'),
+};
+const letterFields = {
+  email_subject: z.string().max(SUBJECT_MAX).optional().describe('Only if the user asked for a particular subject'),
+  email_text: z.string().max(BODY_MAX).optional().describe('The letter, only if the user asked for particular wording; otherwise their saved template is used. Plain text in the customer\'s language. Write {invoice} where the invoice number goes; {name}, {amount} and {due} are filled in too. Do not add a payment link or bank details: the payment button is added below the text.'),
+};
+const letterOf = (a: { email_subject?: string; email_text?: string }) =>
+  a.email_text || a.email_subject ? { letter: { subject: a.email_subject?.trim(), body: a.email_text?.trim() } } : {};
+const NO_EMAIL = 'HexaBee does not know this customer\'s email address. Ask the user for it.';
+
+async function usesPurpose(merchantId: string): Promise<boolean> {
+  const rows = await query<{ on: boolean | null }>('SELECT use_invoice_payment_purpose AS on FROM merchants WHERE id = $1', [merchantId]);
+  return rows[0]?.on === true;
+}
 
 export function aiServer(caller: AiCaller, origin: string): McpServer {
   const server = new McpServer(
     {
-      name: 'hexabee', title: 'HexaBee', version: '1.2.0', websiteUrl: 'https://hexabee.buzz',
+      name: 'hexabee', title: 'HexaBee', version: '1.3.0', websiteUrl: 'https://hexabee.buzz',
       icons: [{ src: `${origin}/hexabee-icon.png`, mimeType: 'image/png', sizes: ['512x512'] }],
     },
     {
       instructions:
         'HexaBee tracks a business\'s own invoices and their payments. Amounts are in the stated currency. ' +
         'You can read invoices and PREPARE a new one. You cannot send: prepare_invoice returns a link, and the user must open it and press the button there. ' +
+        'For several invoices use prepare_invoices once: one list, one link. ' +
         'prepare_payment_link works the same way for a reusable payment link or for event tickets. ' +
         `For many invoices from a spreadsheet, do not retype the figures: send the user to ${origin}/merchant/invoices/issue, where HexaBee reads the Excel file itself. ` +
         'Always give the user the link you get back, and never say an invoice was sent unless invoice_draft_status says "sent". ' +
@@ -164,52 +187,19 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
     title: 'Prepare an invoice',
     description: 'Prepare a new invoice for the user to check. It does NOT create or send anything: it returns a link where the user sees the PDF and presses the button. Never guess an amount, a due date or an email address - ask. Leave customer_email out if the user did not give one; HexaBee uses the address it remembers for that customer.',
     inputSchema: {
-      customer_name: z.string().min(1).max(200).describe('Basic (nominative) form, e.g. "Jonas Jonaitis"'),
-      customer_email: z.string().max(320).optional(),
-      company_code: z.string().max(40).optional(),
-      vat_code: z.string().max(40).optional(),
-      address: z.string().max(300).optional(),
-      due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('YYYY-MM-DD'),
-      lines: z.array(z.object({
-        description: z.string().min(1).max(300),
-        amount: money.optional().describe('Line total in EUR'),
-        quantity: money.optional().describe('Give it with unit and unit_price whenever the user said how many; otherwise 1 is printed'),
-        unit: z.string().max(20).optional().describe('In Lithuanian: "vnt." (default), "val.", "mėn.", "kg"'),
-        unit_price: money.optional().describe('Price of one unit in EUR'),
-      })).min(1).max(50),
-      payment_purpose: z.string().max(PURPOSE_MAX).optional().describe('What the customer\'s bank payment will say, in Lithuanian "Už" plus the accusative: "Už konsultaciją", or for people paid for "Už Rytį Černiauską, Sofiją Buivytę". Ask the user; pass an empty string if they want only the invoice number.'),
-      email_subject: z.string().max(SUBJECT_MAX).optional().describe('Only if the user asked for a particular subject'),
-      email_text: z.string().max(BODY_MAX).optional().describe('The letter, only if the user asked for particular wording; otherwise their saved template is used. Plain text in the customer\'s language. Write {invoice} where the invoice number goes. Do not add a payment link or bank details: the payment button is added below the text.'),
+      ...invoiceFields, due_date: isoDate.describe('YYYY-MM-DD'), ...letterFields,
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, guard(async a => {
-    const lines = completeLines(a.lines);
-    if (!lines) return refuse('Quantity times unit_price does not equal amount on one of the lines. Check the figures with the user.');
-    const input: ManualInvoiceInput = {
-      payerName: a.customer_name, payerEmail: a.customer_email?.trim() || undefined,
-      companyCode: a.company_code, vatCode: a.vat_code, address: a.address, dueDate: a.due_date,
-      lines,
-    };
-    const day = new Date(`${a.due_date}T00:00:00Z`);
-    if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== a.due_date) return refuse('due_date is not a real date.');
-    if (day.getTime() < Date.now() - 36 * 3600_000) return refuse('due_date is in the past. Ask the user for the right one.');
-    if (input.payerEmail && !EMAIL_RE.test(input.payerEmail)) return refuse('customer_email is not a valid address.');
-
-    // Asked only where the bank payment really carries it; elsewhere it carries
-    // the invoice number whatever is written here.
-    const usesPurpose = (await query<{ on: boolean | null }>('SELECT use_invoice_payment_purpose AS on FROM merchants WHERE id = $1', [caller.merchantId]))[0]?.on === true;
-    if (usesPurpose && a.payment_purpose === undefined) {
-      return refuse('Ask the user what payment purpose the customer\'s bank should show: a text such as "Už konsultaciją" or "Už Rytį Černiauską" (who or what is paid for), or only the invoice number. Then call again with payment_purpose, or with an empty string for the number only. For several invoices of the same kind ask once.');
-    }
-    if (usesPurpose) input.paymentPurpose = cleanPurpose(a.payment_purpose);
-
-    const built = buildManualInvoice(input);
-    if (!built.ok) return refuse(INPUT_ERRORS[built.error] ?? 'The invoice details are incomplete.');
+    const uses = await usesPurpose(caller.merchantId);
+    const checked = checkInvoice(a, uses);
+    if (!checked.ok) return refuse(checked.error);
+    const { input, invoice } = checked;
     let remembered = false;
     if (!input.payerEmail) {
       const be = backend();
-      const row = be && (await fillRememberedContacts([built.invoice], caller.merchantId, be.base, be.token)).rows[0];
-      if (!row || !row.payerEmail) return refuse('HexaBee does not know this customer\'s email address. Ask the user for it.');
+      const row = be && (await fillRememberedContacts([invoice], caller.merchantId, be.base, be.token)).rows[0];
+      if (!row || !row.payerEmail) return refuse(NO_EMAIL);
       input.payerEmail = row.payerEmail;
       input.payerEmailCc = row.payerEmailCc ?? undefined;
       remembered = true;
@@ -224,26 +214,96 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
     const { payable } = computePayable(toInvoiceDoc(prepared.built.invoice, prepared.settings, { ...prepared.ctx, number: '-' }));
     if (payable <= 0) return refuse('The invoice total must be above zero.');
     const id = await saveDraft({ merchantId: caller.merchantId, userId: caller.userId, clientName: caller.clientName, amountCents: payable,
-      input: { ...input, ...(a.email_text || a.email_subject ? { letter: { subject: a.email_subject?.trim(), body: a.email_text?.trim() } } : {}) } });
+      input: { ...input, ...letterOf(a) } });
     if (!id) return refuse('Too many invoices were prepared today. The user can create one in HexaBee directly.');
     return reply({
       draft_id: id, status: 'waiting_for_user', customer: a.customer_name,
       total_to_pay: (payable / 100).toFixed(2), currency: 'EUR', due_date: a.due_date,
-      ...(usesPurpose ? { bank_payment_purpose: input.paymentPurpose || 'invoice number' } : a.payment_purpose ? { note: 'The payment purpose was not used: this business\'s bank payments carry the invoice number.' } : {}),
+      ...(uses ? { bank_payment_purpose: input.paymentPurpose || 'invoice number' } : a.payment_purpose ? { note: 'The payment purpose was not used: this business\'s bank payments carry the invoice number.' } : {}),
       send_to: maskEmail(input.payerEmail!) ?? 'given address', email_from_memory: remembered,
       review_link: `${origin}/merchant/ai/${id}`,
       next_step: `NOT sent. Give the user review_link: there they check the PDF and the letter, can change its text, and press the button. The link works for ${DRAFT_DAYS} days.`,
     });
   }));
 
+  server.registerTool('prepare_invoices', {
+    title: 'Prepare several invoices at once',
+    description: 'Prepare 2 to 50 invoices the user described in the chat, as one list with one link. Use this instead of calling prepare_invoice repeatedly. It does NOT create or send anything: the user checks the table and presses one button. One entry per invoice. Never guess amounts, dates or email addresses. For a spreadsheet file, send the user to the import page instead.',
+    inputSchema: {
+      invoices: z.array(z.object({ ...invoiceFields, due_date: isoDate.optional().describe('Only if it differs from the shared due_date') })).min(2).max(LIST_MAX),
+      due_date: isoDate.optional().describe('For every invoice that has none of its own'),
+      payment_purpose: z.string().max(PURPOSE_MAX).optional().describe('For every invoice that has none of its own'),
+      stated_total: money.optional().describe('The total of all invoices, only if the user stated one. HexaBee checks it.'),
+      ...letterFields,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  }, guard(async a => {
+    const uses = await usesPurpose(caller.merchantId);
+    const be = backend();
+    if (!be) return refuse('HexaBee could not prepare the invoices just now. Try again shortly.');
+    // Everything wrong is reported together, so the user is asked once.
+    const problems: { invoice: number; customer: string; problem: string }[] = [];
+    const checked = a.invoices.map((x, i) => {
+      const c = checkInvoice({ ...x, due_date: x.due_date ?? a.due_date, payment_purpose: x.payment_purpose ?? a.payment_purpose }, uses);
+      if (!c.ok) problems.push({ invoice: i + 1, customer: x.customer_name, problem: c.error });
+      return c;
+    });
+    const good = checked.flatMap((c, i) => (c.ok ? [{ ...c, i }] : []));
+    const known = (await fillRememberedContacts(good.map(g => g.invoice), caller.merchantId, be.base, be.token)).rows;
+    good.forEach((g, k) => {
+      if (g.input.payerEmail) return;
+      const email = known[k].payerEmail;
+      if (!email) { problems.push({ invoice: g.i + 1, customer: g.input.payerName, problem: NO_EMAIL }); return; }
+      g.input.payerEmail = email;
+      g.input.payerEmailCc = known[k].payerEmailCc ?? undefined;
+    });
+    if (problems.length) return refuse(`Nothing was prepared. Settle these with the user in one question, then call again with the whole list: ${JSON.stringify(problems.sort((x, y) => x.invoice - y.invoice))}`);
+
+    const items: { input: InvoiceDraftInput; amountCents: number }[] = [];
+    let settings: Parameters<typeof prepareDraft>[2];
+    for (const g of good) {
+      const p = await prepareDraft(caller.merchantId, g.input, settings);
+      if (!p.ok) {
+        return refuse(p.body.error === 'not_ready'
+          ? `The business has not finished its invoice details. The user must complete them first: ${origin}/merchant/settings/business`
+          : 'HexaBee could not prepare the invoices just now. Try again shortly.');
+      }
+      settings = p.settings;
+      const { payable } = computePayable(toInvoiceDoc(p.built.invoice, p.settings, { ...p.ctx, number: '-' }));
+      if (payable <= 0) return refuse(`Nothing was prepared. The total for ${g.input.payerName} must be above zero.`);
+      items.push({ input: { ...g.input, ...letterOf(a) }, amountCents: payable });
+    }
+    const total = items.reduce((s, x) => s + x.amountCents, 0);
+    if (a.stated_total !== undefined && moneyToCents(String(a.stated_total)) !== total) {
+      return refuse(`Nothing was prepared. The invoices add up to ${(total / 100).toFixed(2)} EUR, but the stated total is ${a.stated_total}. Find the difference with the user.`);
+    }
+    const id = await saveList({ merchantId: caller.merchantId, userId: caller.userId, clientName: caller.clientName, items });
+    if (!id) return refuse('Too many invoices were prepared today. The user can create them in HexaBee directly.');
+    const again = repeats(items.map(x => ({ name: x.input.payerName, cents: x.amountCents })));
+    return reply({
+      list_id: id, status: 'waiting_for_user', invoices: items.length, total: (total / 100).toFixed(2), currency: 'EUR',
+      ...(again.length ? { possible_duplicates: again.map(i => items[i].input.payerName) } : {}),
+      review_link: `${origin}/merchant/ai/list/${id}`,
+      next_step: `NOT sent. Give the user review_link: there they check the table and the letter, untick what should not go, and press one button. The link works for ${DRAFT_DAYS} days.`,
+    });
+  }));
+
   server.registerTool('invoice_draft_status', {
     title: 'Check a prepared invoice',
-    description: 'Whether the user has sent an invoice prepared with prepare_invoice.',
-    inputSchema: { draft_id: z.string().max(40) },
+    description: 'Whether the user has sent an invoice prepared with prepare_invoice, or a list prepared with prepare_invoices.',
+    inputSchema: { draft_id: z.string().max(40).describe('The draft_id, or the list_id of a list') },
     annotations: { readOnlyHint: true, openWorldHint: false },
   }, guard(async ({ draft_id }) => {
     const d = await readDraft(caller.merchantId, draft_id);
-    if (!d) return refuse('No such prepared invoice.');
+    if (!d) {
+      const list = await readList(caller.merchantId, draft_id);
+      if (!list.length) return refuse('No such prepared invoice.');
+      const n = (...st: string[]) => list.filter(x => st.includes(x.expired ? 'expired' : x.status)).length;
+      return reply({
+        list_id: draft_id, invoices: list.length, sent: n('sent'), waiting_for_user: n('pending'), being_sent: n('working'),
+        created_but_not_sent: n('issued'), cancelled_or_expired: n('cancelled', 'expired'), review_link: `${origin}/merchant/ai/list/${draft_id}`,
+      });
+    }
     const status = d.expired ? 'expired'
       : { pending: 'waiting_for_user', working: 'being_sent', issued: 'created_but_not_sent', sent: 'sent', cancelled: 'cancelled' }[d.status];
     return reply({

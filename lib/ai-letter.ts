@@ -24,25 +24,38 @@ export type LetterInvoice = {
 export const SUBJECT_MAX = 200;
 export const BODY_MAX = 5000;
 
-export function letterChoices(m: LetterMerchant, inv: LetterInvoice, prepared?: Partial<Letter> | null, at = new Date()): LetterChoice[] {
+function langOf(m: LetterMerchant): 'lt' | 'en' {
   const set = (m.reminder_language ?? '').toLowerCase();
-  const lang = set === 'lt' || (!set && (m.business_country ?? '').toUpperCase() === 'LT') ? 'lt' : 'en';
+  return set === 'lt' || (!set && (m.business_country ?? '').toUpperCase() === 'LT') ? 'lt' : 'en';
+}
+
+export function letterChoices(m: LetterMerchant, inv: LetterInvoice, prepared?: Partial<Letter> | null, at = new Date()): LetterChoice[] {
+  const lang = langOf(m);
   const d = DEFAULT_TEMPLATE[lang];
   const vars = {
     name: inv.name, invoice: '{invoice}', amount: `${(inv.amountCents / 100).toFixed(2)} EUR`, due: inv.dueDate,
     breakdown: breakdownText(inv.lines.map(l => ({ ...l, amount: (l.amount / 100).toFixed(2) })), 'EUR'),
     ...monthVars(lang, at),
   };
-  const make = (id: LetterChoice['id'], subject: string, body: string): LetterChoice =>
-    ({ id, subject: renderTemplate(subject, vars).trim(), body: renderTemplate(body, vars).trim() });
+  return choices(m, d, prepared).map(l => ({
+    id: l.id, subject: renderTemplate(l.subject, vars).trim(), body: renderTemplate(l.body, vars).trim(),
+  }));
+}
+
+function choices(m: LetterMerchant, d: Letter, prepared?: Partial<Letter> | null): LetterChoice[] {
   const out: LetterChoice[] = [];
   const mySubject = m.invoice_email_subject || d.subject;
   if (prepared?.body || prepared?.subject) {
-    out.push(make('prepared', prepared.subject || mySubject, prepared.body || m.invoice_email_body || d.body));
+    out.push({ id: 'prepared', subject: prepared.subject || mySubject, body: prepared.body || m.invoice_email_body || d.body });
   }
-  if (m.invoice_email_subject || m.invoice_email_body) out.push(make('mine', mySubject, m.invoice_email_body || d.body));
-  out.push(make('standard', d.subject, d.body));
+  if (m.invoice_email_subject || m.invoice_email_body) out.push({ id: 'mine', subject: mySubject, body: m.invoice_email_body || d.body });
+  out.push({ id: 'standard', subject: d.subject, body: d.body });
   return out;
+}
+
+/** The same choices for a list: one text for everybody, its {tokens} filled per invoice when sent. */
+export function letterTemplates(m: LetterMerchant, prepared?: Partial<Letter> | null): LetterChoice[] {
+  return choices(m, DEFAULT_TEMPLATE[langOf(m)], prepared);
 }
 
 /** What the person had on screen when they pressed the button, or null if unusable. */

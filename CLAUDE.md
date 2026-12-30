@@ -159,6 +159,9 @@ self-registration (`/oauth/*`, `/.well-known/oauth-*`). Rules in
 - **The letter is chosen on that page** (`lib/ai-letter.ts`): the assistant's
   wording, the merchant's template or the standard one, editable for this one
   invoice. What was on screen is what goes out; only `{invoice}` is still open.
+- **A list (`prepare_invoices`) is ordinary drafts sharing `input.list`**, sent
+  one by one from `/merchant/ai/list/<id>` through the single-invoice route, so
+  an interrupted send continues. A likely duplicate starts unticked.
 - **`payment_purpose` must be asked** where the merchant's bank payments carry
   it (`use_invoice_payment_purpose`); elsewhere they carry the invoice number
   and the field is hidden, as in the invoice form.

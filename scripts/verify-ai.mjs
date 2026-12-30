@@ -6,7 +6,7 @@ import { compileLib } from './compile-lib.mjs';
 
 let failures = 0, n = 0;
 const eq = (label, got, want) => { n += 1; if (got !== want) { failures += 1; console.error(`FAIL  ${label}: got ${got}, want ${want}`); } };
-const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts', 'lib/ai-letter.ts', 'lib/invoice-manual.ts', 'lib/invoice-issue.ts'], '.verify-ai');
+const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts', 'lib/ai-letter.ts', 'lib/invoice-manual.ts', 'lib/invoice-issue.ts', 'lib/ai-invoice-input.ts'], '.verify-ai');
 try {
   const o = await c.load('ai-oauth.js');
   const { safeReturnTo } = await c.load('return-to.js');
@@ -35,6 +35,7 @@ try {
   const id = '0b6f0c2e-6a55-4d3e-9d0c-111111111111';
   eq('return connect', safeReturnTo(`/merchant/connect-ai/${id}`), `/merchant/connect-ai/${id}`);
   eq('return draft', safeReturnTo(`/merchant/ai/${id}`), `/merchant/ai/${id}`);
+  eq('return list', safeReturnTo(`/merchant/ai/list/${id}`), `/merchant/ai/list/${id}`);
   eq('return ticket', safeReturnTo('/merchant/tickets/check/ABCD1234'), '/merchant/tickets/check/ABCD1234');
   for (const u of ['//evil.com', 'https://evil.com', '/merchant/settings', `/merchant/ai/${id}/../x`]) eq(`return ${u}`, safeReturnTo(u), null);
   const { completeLines } = await c.load('ai-lines.js');
@@ -71,9 +72,22 @@ try {
   eq('purpose beats name', doc({ paymentPurpose: 'Už A', subjectName: 'Rytis Černiauskas' }), 'Už A');
   eq('purpose from name', doc({ subjectName: 'Rytis Černiauskas' }), 'Už Rytį Černiauską');
   eq('purpose none', doc({ paymentPurpose: '' }), null);
+  const { letterTemplates } = await c.load('ai-letter.js');
+  eq('list letter keeps tokens', letterTemplates(none)[0].body.includes('{amount}'), true);
+  eq('list letter order', letterTemplates(mine, { body: 'x' }).map(x => x.id).join(), 'prepared,mine,standard');
+  const { checkInvoice, repeats } = await c.load('ai-invoice-input.js');
+  const now = Date.parse('2026-12-30T10:00:00Z');
+  const one = (x, uses = false) => { const r = checkInvoice({ customer_name: 'Jonas', due_date: '2027-01-15', lines: [{ description: 'x', amount: 5 }], ...x }, uses, now); return r.ok ? 'ok' : r.error; };
+  eq('one ok', one({}), 'ok');
+  for (const [k, x, want] of [['no date', { due_date: undefined }, 'due_date is required'], ['past', { due_date: '2026-12-01' }, 'due_date is in the past'],
+    ['unreal', { due_date: '2027-02-30' }, 'due_date is not a real'], ['email', { customer_email: 'x' }, 'customer_email'], ['sum', { lines: [{ description: 'x', quantity: 2, unit_price: 3, amount: 7 }] }, 'Quantity times']])
+    eq(`one ${k}`, one(x).startsWith(want), true);
+  eq('purpose asked', one({}, true).startsWith('Ask the user what payment purpose'), true);
+  eq('purpose empty is an answer', one({ payment_purpose: '' }, true), 'ok');
+  eq('repeats', repeats([{ name: 'A', cents: 1 }, { name: 'a ', cents: 1 }, { name: 'A', cents: 2 }]).join(), '1');
   // The promise on the consent page: read and prepare, nothing else.
   const tools = [...readFileSync('lib/ai-tools.ts', 'utf8').matchAll(/registerTool\('([^']+)'/g)].map(m => m[1]).join();
-  eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status,list_payment_links,prepare_payment_link');
+  eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,prepare_invoices,invoice_draft_status,list_payment_links,prepare_payment_link');
   eq('tools never confirm', /confirmDraft|\/resend|\/send/.test(readFileSync('lib/ai-tools.ts', 'utf8')), false);
 } finally { c.cleanup(); }
 console.log(failures ? `${failures} of ${n} failed` : `ok - ${n} cases`);
