@@ -9,6 +9,7 @@ import { toInvoiceDoc } from './invoice-issue';
 import type { ManualInvoiceInput } from './invoice-manual';
 import { fillRememberedContacts } from './payer-contacts';
 import { buildManualInvoice } from './invoice-manual';
+import { completeLines } from './ai-lines';
 import { backend, prepareDraft, readDraft, saveDraft, DRAFT_DAYS } from './ai-drafts';
 import type { AiCaller } from './ai-auth';
 
@@ -47,7 +48,10 @@ const money = z.union([z.number(), z.string().max(20)]);
 
 export function aiServer(caller: AiCaller, origin: string): McpServer {
   const server = new McpServer(
-    { name: 'hexabee', title: 'HexaBee', version: '1.0.0' },
+    {
+      name: 'hexabee', title: 'HexaBee', version: '1.0.1', websiteUrl: 'https://hexabee.buzz',
+      icons: [{ src: `${origin}/hexabee-icon.png`, mimeType: 'image/png', sizes: ['128x128'] }],
+    },
     {
       instructions:
         'HexaBee tracks a business\'s own invoices and their payments. Amounts are in the stated currency. ' +
@@ -165,17 +169,19 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
       lines: z.array(z.object({
         description: z.string().min(1).max(300),
         amount: money.optional().describe('Line total in EUR'),
-        quantity: money.optional(), unit: z.string().max(20).optional(),
+        quantity: money.optional().describe('Give it with unit and unit_price whenever the user said how many; otherwise 1 is printed'),
+        unit: z.string().max(20).optional().describe('In Lithuanian: "vnt." (default), "val.", "mėn.", "kg"'),
         unit_price: money.optional().describe('Price of one unit in EUR'),
       })).min(1).max(50),
     },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   }, guard(async a => {
-    const str = (v: number | string | undefined) => (v === undefined ? undefined : String(v));
+    const lines = completeLines(a.lines);
+    if (!lines) return refuse('Quantity times unit_price does not equal amount on one of the lines. Check the figures with the user.');
     const input: ManualInvoiceInput = {
       payerName: a.customer_name, payerEmail: a.customer_email?.trim() || undefined,
       companyCode: a.company_code, vatCode: a.vat_code, address: a.address, dueDate: a.due_date,
-      lines: a.lines.map(l => ({ description: l.description, amount: str(l.amount) ?? '', qty: str(l.quantity), unit: l.unit, unitPrice: str(l.unit_price) })),
+      lines,
     };
     const day = new Date(`${a.due_date}T00:00:00Z`);
     if (Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== a.due_date) return refuse('due_date is not a real date.');

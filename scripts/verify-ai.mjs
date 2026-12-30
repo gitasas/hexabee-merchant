@@ -6,7 +6,7 @@ import { compileLib } from './compile-lib.mjs';
 
 let failures = 0, n = 0;
 const eq = (label, got, want) => { n += 1; if (got !== want) { failures += 1; console.error(`FAIL  ${label}: got ${got}, want ${want}`); } };
-const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts'], '.verify-ai');
+const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts', 'lib/ai-lines.ts'], '.verify-ai');
 try {
   const o = await c.load('ai-oauth.js');
   const { safeReturnTo } = await c.load('return-to.js');
@@ -37,6 +37,17 @@ try {
   eq('return draft', safeReturnTo(`/merchant/ai/${id}`), `/merchant/ai/${id}`);
   eq('return ticket', safeReturnTo('/merchant/tickets/check/ABCD1234'), '/merchant/tickets/check/ABCD1234');
   for (const u of ['//evil.com', 'https://evil.com', '/merchant/settings', `/merchant/ai/${id}/../x`]) eq(`return ${u}`, safeReturnTo(u), null);
+  const { completeLines } = await c.load('ai-lines.js');
+  const L = l => { const r = completeLines([{ description: 'x', ...l }]); return r && `${r[0].qty}|${r[0].unit}|${r[0].unitPrice}|${r[0].amount}`; };
+  eq('amount only', L({ amount: 60 }), '1|vnt.|60|60');
+  eq('comma', L({ amount: '54,60' }), '1|vnt.|54,60|54,60');
+  eq('qty and price', L({ quantity: 2, unit: 'val.', unit_price: 30 }), '2|val.|30|');
+  eq('qty and amount', L({ quantity: 2, amount: 61 }), '2|vnt.|30.50|61');
+  eq('does not divide', L({ quantity: 3, amount: 10 }), '3|vnt.||10');
+  eq('price and amount', L({ unit_price: 30, amount: 90 }), '3|vnt.|30|90');
+  eq('price only', L({ unit_price: 30 }), '1|vnt.|30|');
+  eq('contradiction', L({ quantity: 2, unit_price: 30, amount: 70 }), null);
+  eq('zero quantity', L({ quantity: 0, amount: 70 }), null);
   // The promise on the consent page: read and prepare, nothing else.
   const tools = [...readFileSync('lib/ai-tools.ts', 'utf8').matchAll(/registerTool\('([^']+)'/g)].map(m => m[1]).join();
   eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status');
