@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import { RETURN_COOKIE, RETURN_PATH } from '@/lib/return-to';
 
 if (!process.env.MERCHANT_JWT_SECRET) {
   throw new Error('MERCHANT_JWT_SECRET must be set');
@@ -43,8 +44,8 @@ export async function middleware(req: NextRequest) {
     // back on the check instead of the dashboard (lib/return-to.ts).
     const toLogin = () => {
       const res = NextResponse.redirect(new URL('/merchant/login', req.url));
-      if (/^\/merchant\/tickets\/check\/[A-Za-z0-9-]{8,40}$/.test(pathname)) {
-        res.cookies.set('hb_return_to', pathname, { path: '/', maxAge: 900, sameSite: 'lax' });
+      if (RETURN_PATH.test(pathname)) {
+        res.cookies.set(RETURN_COOKIE, pathname, { path: '/', maxAge: 900, sameSite: 'lax' });
       }
       return res;
     };

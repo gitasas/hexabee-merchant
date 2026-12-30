@@ -143,6 +143,28 @@ red banner whenever that field is set. Never lengthen the session to the
 normal seven days, and never drop the banner: the operator is acting on a real
 merchant's real data.
 
+## AI assistants - the MCP server (2026-12-30)
+
+`/mcp` lets a merchant connect their own assistant (Claude, ChatGPT, Gemini,
+Meta Muse). One server for all of them: OAuth 2.1, public client, PKCE S256,
+self-registration (`/oauth/*`, `/.well-known/oauth-*`). Rules in
+`lib/ai-oauth.ts` (`npm run verify:ai`), tokens in `lib/ai-auth.ts`, tools in
+`lib/ai-tools.ts`. Tables `ai_*` are created by the backend's `main.py`.
+
+- **An assistant reads and prepares; a person sends.** `prepare_invoice` stores
+  an `ai_drafts` row and returns a link; `/merchant/ai/<id>` shows the PDF and
+  its button allocates the number, issues and emails. Asking inside the chat is
+  not enough: an assistant can be told to skip the question by text it reads.
+  Never add a tool that sends, marks paid, deletes or touches bank details.
+- Issuing goes through `lib/issue-manual.ts`, shared with `issue-one`.
+- **The connection, the person's role and the merchant are read on every
+  request**, so disconnecting or removing somebody applies at once. An
+  administrator gets counts without totals, as in the portal.
+- An app names itself when it registers, so the consent page trusts only the
+  return ADDRESS (`knownAssistant`); others are shown as unknown, with a warning.
+- Payers' emails and phones are never returned to an assistant (masked at most).
+- A failed read is an error, never an empty list.
+
 ## Fee mode
 
 `merchants.fee_mode` (`merchant` | `payer`) drives POS, the static pay link and

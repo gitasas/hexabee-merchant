@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+/** Rules for connecting an AI assistant: npm run verify:ai. Exit 0 pass, 1 fail. */
+import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { compileLib } from './compile-lib.mjs';
+
+let failures = 0, n = 0;
+const eq = (label, got, want) => { n += 1; if (got !== want) { failures += 1; console.error(`FAIL  ${label}: got ${got}, want ${want}`); } };
+const c = compileLib(['lib/ai-oauth.ts', 'lib/return-to.ts'], '.verify-ai');
+try {
+  const o = await c.load('ai-oauth.js');
+  const { safeReturnTo } = await c.load('return-to.js');
+  const v = 'a'.repeat(43), ch = createHash('sha256').update(v).digest('base64url');
+  eq('pkce right', o.pkceMatches(v, ch), true);
+  eq('pkce wrong', o.pkceMatches('b'.repeat(43), ch), false);
+  eq('pkce plain', o.pkceMatches(v, v), false);
+  eq('pkce empty', o.pkceMatches('', ch), false);
+  for (const [u, want] of [
+    ['https://claude.ai/api/mcp/auth_callback', true], ['http://localhost:1234/cb', true], ['http://127.0.0.1/cb', true],
+    ['http://evil.com/cb', false], ['javascript:alert(1)', false], ['https://a@evil.com/', false],
+    ['https://a.com/#x', false], ['claude://cb', false], [5, false],
+  ]) eq(`redirect ${u}`, o.redirectAllowed(u), want);
+  const reg = ['https://claude.ai/cb', 'http://localhost:1/cb'];
+  eq('exact', o.redirectMatches(reg, 'https://claude.ai/cb'), true);
+  eq('other path', o.redirectMatches(reg, 'https://claude.ai/cb2'), false);
+  eq('loopback port', o.redirectMatches(reg, 'http://localhost:999/cb'), true);
+  eq('loopback path', o.redirectMatches(reg, 'http://localhost:999/x'), false);
+  // The name comes from the address, and look-alike addresses get none.
+  eq('claude', o.knownAssistant('https://claude.ai/cb'), 'Claude');
+  for (const u of ['https://claude.ai.evil.com/cb', 'https://evilclaude.ai/cb', 'http://claude.ai/cb', 'https://evil.com/claude.ai']) eq(`fake ${u}`, o.knownAssistant(u), null);
+  const me = 'https://m.example';
+  eq('resource', o.resourceOk(`${me}/mcp`, me), true);
+  eq('resource slash', o.resourceOk(`${me}/`, me), true);
+  eq('other resource', o.resourceOk('https://other.example/mcp', me), false);
+  const id = '0b6f0c2e-6a55-4d3e-9d0c-111111111111';
+  eq('return connect', safeReturnTo(`/merchant/connect-ai/${id}`), `/merchant/connect-ai/${id}`);
+  eq('return draft', safeReturnTo(`/merchant/ai/${id}`), `/merchant/ai/${id}`);
+  eq('return ticket', safeReturnTo('/merchant/tickets/check/ABCD1234'), '/merchant/tickets/check/ABCD1234');
+  for (const u of ['//evil.com', 'https://evil.com', '/merchant/settings', `/merchant/ai/${id}/../x`]) eq(`return ${u}`, safeReturnTo(u), null);
+  // The promise on the consent page: read and prepare, nothing else.
+  const tools = [...readFileSync('lib/ai-tools.ts', 'utf8').matchAll(/registerTool\('([^']+)'/g)].map(m => m[1]).join();
+  eq('tools', tools, 'find_invoices,month_summary,prepare_invoice,invoice_draft_status');
+  eq('tools never confirm', /confirmDraft|\/resend|\/send/.test(readFileSync('lib/ai-tools.ts', 'utf8')), false);
+} finally { c.cleanup(); }
+console.log(failures ? `${failures} of ${n} failed` : `ok - ${n} cases`);
+process.exit(failures ? 1 : 0);

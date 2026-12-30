@@ -25,3 +25,4 @@ next-env.d.ts
 .verify-hexafee/
 .verify-mask/
 .verify-notice/
+.verify-ai/

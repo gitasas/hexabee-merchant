@@ -27,5 +27,6 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { slug: 'sending',     label: t => t.settings.navSending,     sub: t => t.settings.rowSendingSub },
   { slug: 'links',       label: t => t.settings.navLinks,       sub: t => t.settings.rowLinksSub },
   { slug: 'options',     label: t => t.settings.navOptions,     sub: t => t.settings.rowOptionsSub },
+  { slug: 'ai',          label: t => t.ai.nav,                  sub: t => t.ai.navSub },
   { slug: 'team',        label: t => t.settings.navTeam,        sub: t => t.settings.rowTeamSub },
 ];

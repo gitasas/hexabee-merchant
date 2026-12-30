@@ -22,9 +22,11 @@
     "verify:invoice-manual": "node scripts/verify-invoice-manual.mjs",
     "verify:bank-statement": "node scripts/verify-bank-statement.mjs",
     "verify:ledger-doc": "node scripts/verify-ledger-doc.mjs",
-    "verify:notice": "node scripts/verify-notice.mjs"
+    "verify:notice": "node scripts/verify-notice.mjs",
+    "verify:ai": "node scripts/verify-ai.mjs"
   },
   "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@types/qrcode": "^1.5.6",
     "bcryptjs": "^3.0.3",
     "jose": "^6.2.3",
@@ -36,7 +38,8 @@
     "qrcode": "^1.5.4",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "stripe": "^22.1.0"
+    "stripe": "^22.1.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
