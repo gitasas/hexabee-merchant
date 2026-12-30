@@ -88,7 +88,7 @@ export function aiServer(caller: AiCaller, origin: string): McpServer {
     const [rows, count] = await Promise.all([
       query<{ invoice_number: string | null; payer_name: string | null; amount: string; currency: string | null; due: string | null; days: number | null; status: string; paid: string | null; paid_source: string | null; claimed: boolean; sent: boolean; handed: boolean }>(
         `SELECT invoice_number, payer_name, amount::text, currency, due_date::text AS due,
-                (${VILNIUS_TODAY} - due_date) AS days, status, paid_at::date::text AS paid, paid_source,
+                (${VILNIUS_TODAY} - due_date) AS days, status, (paid_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Vilnius')::date::text AS paid, paid_source,
                 payer_claimed_at IS NOT NULL AS claimed,
                 (sent_at IS NOT NULL OR sms_sent_at IS NOT NULL OR notice_id IS NOT NULL OR source = 'bcc') AS sent,
                 collection_handed_at IS NOT NULL AS handed

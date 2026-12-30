@@ -40,7 +40,7 @@ export default function ConnectAiPage() {
   }
 
   return (
-    <main style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
+    <main className="hb" style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}>
       <div className="hb-card" style={{ maxWidth: 480, width: '100%' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <img src="/hexabee-logo.svg" alt="HexaBee" style={{ height: 48 }} />
