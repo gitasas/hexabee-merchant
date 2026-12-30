@@ -70,6 +70,7 @@ export default function AiListPage() {
     await load();
     setMessage(() => (x: Dict) => x.ai.listResult(ok, queue.length - ok));
     setAt(null);
+    window.scrollTo({ top: 0 });
   }
 
   const toggle = (x: string) => setOff(cur => {
@@ -101,20 +102,20 @@ export default function AiListPage() {
                           style={{ width: 18, height: 18, accentColor: 'var(--hb-brand)' }} />
                       )}
                     </td>
-                    <td data-label={t.ai.customer}>
+                    <td data-label={t.ai.customer}><div>
                       <strong>{x.name}</strong>
                       <div style={{ color: 'var(--muted)', fontSize: 13, overflowWrap: 'anywhere' }}>{x.email}</div>
                       {(x.repeated || x.earlier) && x.status === 'pending' && (
                         <div style={{ color: 'var(--hb-warn)', fontSize: 13 }}>{x.earlier ? t.ai.earlier(x.earlier) : t.ai.repeated}</div>
                       )}
                       {errors[x.id] && <div role="alert" style={{ color: 'var(--hb-err)', fontSize: 13 }}>{errors[x.id](t)}</div>}
-                    </td>
-                    <td data-label={t.ai.what}>
+                    </div></td>
+                    <td data-label={t.ai.what}><div>
                       {x.what}
                       {d.uses_purpose && <div style={{ color: 'var(--muted)', fontSize: 13 }}>{t.ai.purpose}: {x.purpose || t.ai.purposeEmpty.toLowerCase()}</div>}
-                    </td>
-                    <td data-label={t.ai.due}>{x.due_date}</td>
-                    <td data-label={t.ai.amount} className="hb-num">{eur(x.amount_cents)} EUR</td>
+                    </div></td>
+                    <td data-label={t.ai.due} style={{ whiteSpace: 'nowrap' }}>{x.due_date}</td>
+                    <td data-label={t.ai.amount} className="hb-num" style={{ whiteSpace: 'nowrap' }}>{eur(x.amount_cents)} EUR</td>
                     <td data-label="">
                       {x.status === 'pending'
                         ? <a className="hb-btn sm" href={`/merchant/ai/${x.id}`} target="_blank" rel="noreferrer">{t.ai.open}</a>
